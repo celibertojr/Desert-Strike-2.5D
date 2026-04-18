@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#1a1a1a">
+  <title>Desert Strike</title>
+  <link rel="icon" type="image/svg+xml" href="public/favicon.svg">
+  <link rel="stylesheet" href="src/assets/styles.css">
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="c" width="700" height="520" tabindex="0"></canvas>
+
+    <!-- HUD superior -->
+    <div id="hud" style="display:none">
+      <span>SC <b id="sc">0</b></span>
+      <span>K <b id="kl" style="color:#f90">0</b></span>
+      <span>W <b id="wv">1</b></span>
+      <span>SP <b id="spdtxt">50</b>%</span>
+      <span id="lives">
+        <span class="heart" id="h1">&#10084;</span>
+        <span class="heart" id="h2">&#10084;</span>
+        <span class="heart" id="h3">&#10084;</span>
+      </span>
+    </div>
+
+    <!-- Barra de HP -->
+    <div id="hpbar">HP <b id="hptxt">100</b>
+      <div id="hptrack"><div id="hpfill"></div></div>
+    </div>
+
+    <!-- Botão de pause para mobile -->
+    <button id="pause-btn" title="Pausar">&#10074;&#10074;</button>
+    <button id="mute-btn" title="Desligar som" aria-pressed="false">&#128266;</button>
+
+    <!-- Controles touch -->
+    <div id="joy-base" class="touch-ctrl"><div id="joy-stick"></div></div>
+    <div id="btn-shoot" class="touch-ctrl">FIRE</div>
+
+    <!-- Mensagem de respawn -->
+    <div id="respawn-msg"></div>
+
+    <!-- Modal de pausa -->
+    <div id="pause-modal" class="modal">
+      <h2>JOGO PAUSADO</h2>
+      <p>Score atual: <b id="psc">0</b> &nbsp;|&nbsp; Kills: <b id="pkl">0</b></p>
+      <div class="modal-btns">
+        <button class="btn-primary" id="btn-resume">&#9654; CONTINUAR</button>
+        <button class="btn-danger" id="btn-to-menu">&#8962; TELA PRINCIPAL</button>
+      </div>
+      <p style="margin-top:14px;font-size:11px;color:#888">Pressione ESC para continuar</p>
+    </div>
+
+    <!-- Modal de confirmação -->
+    <div id="confirm-modal" class="modal">
+      <h2>TEM CERTEZA?</h2>
+      <p style="color:#f66">Voc&ecirc; ir&aacute; perder toda a pontua&ccedil;&atilde;o atual!</p>
+      <div class="modal-btns">
+        <button class="btn-danger" id="btn-confirm-menu">SIM, VOLTAR AO MENU</button>
+        <button class="btn-secondary" id="btn-cancel-menu">CANCELAR</button>
+      </div>
+    </div>
+
+    <!-- Modal de Game Over -->
+    <div id="over" class="modal">
+      <h2>FIM DE JOGO</h2>
+      <p>Score: <b id="fs">0</b> &nbsp;|&nbsp; Kills: <b id="fk">0</b> &nbsp;|&nbsp; Wave: <b id="fw">1</b></p>
+      <div class="modal-btns">
+        <button class="btn-primary" id="btn-replay">&#9654; JOGAR NOVAMENTE</button>
+        <button class="btn-secondary" id="btn-over-menu">&#8962; TELA PRINCIPAL</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ctrl">
+    &#8592; &#8594; mover &nbsp;|&nbsp; &#8593; acelerar &nbsp;|&nbsp; &#8595; frear &nbsp;|&nbsp; ESPA&Ccedil;O atirar &nbsp;|&nbsp; ESC pausar
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+/**
+ * Configurações globais do jogo.
+ * Ajuste aqui para mudar dificuldade, tamanho, etc.
+ */
+
+// Dimensões do canvas (área de jogo em coordenadas internas)
+export const W = 700;
+export const H = 520;
+
+// Limites de spawn de inimigos
+export const MAX_ENEMIES = 10;
+export const MAX_TANKS = 3;
+export const MAX_MISSILE_TANKS = 2;
+export const MAX_SOLDIERS = 7;
+export const SPAWN_DIST = 420;          // Distancia minima acima da camera para spawnar
+export const SPAWN_DIST_VARIANCE = 260; // Faixa extra para distribuir spawns em zonas
+
+// Intervalo entre spawns (ms)
+export const SPAWN_INTERVAL_MIN = 2500;
+export const SPAWN_INTERVAL_MAX = 5500;
+export const HP_PACK_SPAWN_MIN = 8000;
+export const HP_PACK_SPAWN_MAX = 14000;
+export const ARMAMENT_PACK_SPAWN_MIN = 12000;
+export const ARMAMENT_PACK_SPAWN_MAX = 18000;
+
+// Jogador
+export const PLAYER_MAX_HP = 100;
+export const PLAYER_LIVES = 3;
+export const RESPAWN_INVINCIBILITY = 120; // Em frames (~2s a 60fps)
+export const HSPD = 3.5;                  // Velocidade horizontal máxima
+
+// Física de voo
+export const ACC_RATE = 0.022;            // Aceleração por frame
+export const DEC_RATE = 0.026;            // Desaceleração por frame
+export const MIN_SPEED = 0.18;            // Velocidade mínima ao frear
+export const CRUISE_SPEED = 0.45;         // Velocidade cruzeiro (quando sem input)
+export const SCROLL_MIN = 0.5;            // Scroll mínimo (speed=0)
+export const SCROLL_MAX = 5.0;            // Scroll máximo (speed=1)
+export const PLAYER_SCREEN_TOP = 0.12;    // Fração da tela ocupada no voo mais rápido
+export const PLAYER_SCREEN_BOTTOM = 0.9;  // Fração da tela ocupada no voo mais lento
+
+// Terreno
+export const CHUNK_HEIGHT = 200;          // Altura de cada chunk de terreno
+export const CACHE_SIZE = 25;             // Máximo de chunks em cache
+export const OBJECT_DENSITY = 0.38;       // 0-1, densidade de árvores/pedras
+export const OBJECT_GRID_X = 120;         // Espaçamento da grade de objetos
+export const OBJECT_GRID_Y = 90;
+
+// Scoring
+export const SCORE_TANK = 200;
+export const SCORE_MISSILE_TANK = 300;
+export const SCORE_SOLDIER = 100;
+export const WAVE_KILLS = 5;              // Kills para subir 1 wave
+
+// HP dos inimigos
+export const TANK_HP = 3;
+export const MISSILE_TANK_HP = 4;
+export const SOLDIER_HP = 1;
+
+// Dano nas balas
+export const DAMAGE_SOLDIER_BULLET = 9;
+export const DAMAGE_TANK_BULLET = 18;
+export const DAMAGE_MISSILE = 26;
+
+// Pickup de vida
+export const HP_PACK_HP = 6;
+
+// Upgrade de armamento
+export const MAX_WEAPON_LEVEL = 5;
+
+// Detecção de toque
+export const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);

@@ -1,0 +1,913 @@
+/**
+ * Classe Game — orquestra o loop principal, estado e update/render.
+ *
+ * Estados possíveis (gameState):
+ *   - 'intro':   tela inicial
+ *   - 'playing': jogo em andamento
+ *   - 'paused':  jogo pausado
+ *   - 'over':    tela de game over
+ */
+
+import {
+  W, H, IS_TOUCH,
+  PLAYER_MAX_HP, PLAYER_LIVES, RESPAWN_INVINCIBILITY,
+  HSPD, ACC_RATE, DEC_RATE, MIN_SPEED, CRUISE_SPEED,
+  SCROLL_MIN, SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
+  HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
+  ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
+  SCORE_TANK, SCORE_MISSILE_TANK, SCORE_SOLDIER, WAVE_KILLS,
+  DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE
+} from '../config.js';
+
+import { keys, joyState, btnState, clearInputs } from './Input.js';
+import { playShot, playBoom, playIntroMusic, stopIntroMusic } from './Audio.js';
+
+import { drawTerrain } from '../systems/Terrain.js';
+import { drawStaticObjects } from '../systems/StaticObjects.js';
+import { trySpawn, createTank, createMissileTank, createSoldier } from '../systems/Spawner.js';
+
+import { drawHealthPack } from '../entities/HealthPack.js';
+import { drawArmamentPack } from '../entities/ArmamentPack.js';
+import { drawPlane } from '../entities/Plane.js';
+import { drawSoldier } from '../entities/Soldier.js';
+import { drawDefaultTank } from '../entities/DefaultTank.js';
+import { drawMissileTank } from '../entities/MissileTank.js';
+import { drawBullet } from '../entities/Bullet.js';
+import {
+  createExplosion, updateExplosion, drawExplosion
+} from '../entities/Explosion.js';
+
+import {
+  updateLivesUI, updateHUD, showRespawnMsg,
+  showHUD, hideHUD, fillGameOverStats, fillPauseStats
+} from '../ui/HUD.js';
+import {
+  setupModalButtons, showPauseMenu, hideAllModals,
+  showGameOver, drawPausedOverlay, isConfirmOpen, cancelMainMenu
+} from '../ui/PauseMenu.js';
+import {
+  drawIntro, setBtnHover, isInsideStartBtn
+} from '../ui/IntroScreen.js';
+
+export class Game {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.state = null;
+    this.gameState = 'intro';
+    this.lastT = 0;
+    this.raf = null;
+
+    // Bind para usar como callback
+    this.loop = this.loop.bind(this);
+
+    this._setupModalCallbacks();
+    playIntroMusic();
+  }
+
+  _setupModalCallbacks() {
+    setupModalButtons({
+      onResume: () => this.resume(),
+      onToMainMenu: () => this.goToMainMenu(),
+      onReplay: () => this.start()
+    });
+  }
+
+  /** Inicia uma nova partida (reseta todo o estado) */
+  start() {
+    stopIntroMusic();
+    hideAllModals();
+    showHUD();
+    document.getElementById('pause-btn').style.display = IS_TOUCH ? 'block' : 'none';
+    document.getElementById('respawn-msg').style.display = 'none';
+
+    this.gameState = 'playing';
+    this.state = {
+      score: 0, kills: 0, wave: 1,
+      camY: 500, scrollSpeed: 1.5,
+      lives: PLAYER_LIVES,
+      player: {
+        wx: 350, wy: 9999,
+        vx: 0, vy: 0,
+        lean: 0, hp: PLAYER_MAX_HP,
+        speed: 0.3, thrust: 0,
+        screenY: this._getPlayerScreenYForSpeed(0.3),
+        weaponLevel: 0,
+        shootT: 0, auxShootT: 0, heavyShootT: 0,
+        blinkT: 0, flash: 0
+      },
+      bullets: [],
+      enemies: [],
+      hpPacks: [],
+      armamentPacks: [],
+      exps: [],
+      lastSpawn: 0,
+      spawnInterval: 1000,
+      lastHpPackSpawn: 0,
+      hpPackSpawnInterval: this._nextHpPackInterval(),
+      lastArmamentPackSpawn: 0,
+      armamentPackSpawnInterval: this._nextArmamentPackInterval(),
+      tick: 0,
+      over: false
+    };
+
+    // Alinha a posicao do jogador ao mundo antes de posicionar os inimigos iniciais.
+    this.state.player.wy = this.state.camY + this.state.player.screenY;
+
+    // Inimigos iniciais
+    for (let i = 0; i < 2; i++) {
+      this.state.enemies.push(createSoldier(160 + i * 280, this.state.player.wy - 280));
+    }
+    this.state.enemies.push(createTank(350, this.state.player.wy - 480));
+    this.state.enemies.push(createMissileTank(540, this.state.player.wy - 620));
+
+    updateLivesUI(this.state.lives);
+    this.canvas.focus();
+  }
+
+  /** Pausa o jogo (chamado via ESC ou botão) */
+  pause() {
+    if (this.gameState !== 'playing' || this.state.over) return;
+    this.gameState = 'paused';
+    clearInputs();
+    fillPauseStats(this.state);
+    showPauseMenu();
+  }
+
+  /** Retoma o jogo após pausa */
+  resume() {
+    hideAllModals();
+    this.gameState = 'playing';
+    this.canvas.focus();
+  }
+
+  /** Volta à tela inicial (descarta o estado atual) */
+  goToMainMenu() {
+    hideAllModals();
+    hideHUD();
+    document.getElementById('pause-btn').style.display = 'none';
+    document.getElementById('respawn-msg').style.display = 'none';
+    this.gameState = 'intro';
+    this.state = null;
+    playIntroMusic();
+  }
+
+  /** Handler para tecla ESC — comportamento depende do estado atual */
+  handleEscape() {
+    if (this.gameState === 'playing') {
+      this.pause();
+    } else if (this.gameState === 'paused') {
+      if (isConfirmOpen()) cancelMainMenu();
+      else this.resume();
+    }
+  }
+
+  /** Handler para clique na tela inicial */
+  handleIntroClick(x, y) {
+    if (isInsideStartBtn(x, y)) this.start();
+  }
+
+  /** Atualiza hover do botão da intro (mouse move) */
+  updateIntroHover(x, y) {
+    setBtnHover(isInsideStartBtn(x, y));
+    this.canvas.style.cursor = isInsideStartBtn(x, y) ? 'pointer' : 'default';
+  }
+
+  /** Retorna o estado atual (usado pelos handlers de input) */
+  getGameState() {
+    return this.gameState;
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  //  UPDATE (física e lógica de jogo)
+  // ══════════════════════════════════════════════════════════════
+  update(dt) {
+    const s = this.state;
+    const p = s.player;
+    s.tick++;
+
+    this._updatePlayerSpeed(p, dt);
+    this._updatePlayerPosition(p, s, dt);
+    this._updatePlayerShoot(p, s, dt);
+    this._trySpawnHpPack(s);
+    this._trySpawnArmamentPack(s);
+
+    trySpawn(s);
+    this._updateHpPacks(s);
+    this._updateArmamentPacks(s);
+    this._cleanupOffscreenEnemies(s);
+    this._cleanupOffscreenHpPacks(s);
+    this._cleanupOffscreenArmamentPacks(s);
+
+    this._updateEnemies(s, dt);
+    this._updateBullets(s, dt);
+    this._updateExplosions(s, dt);
+
+    s.wave = 1 + Math.floor(s.kills / WAVE_KILLS);
+    updateHUD(s);
+  }
+
+  _updatePlayerSpeed(p, dt) {
+    const upHeld = keys['ArrowUp'] || keys['w'] || keys['W'];
+    const downHeld = keys['ArrowDown'] || keys['s'] || keys['S'];
+    const joyUp = joyState.dy < -0.3;
+    const joyDown = joyState.dy > 0.3;
+
+    const ACC = ACC_RATE * dt;
+    const DEC = DEC_RATE * dt;
+
+    if (upHeld || joyUp) {
+      p.speed = Math.min(1, p.speed + ACC);
+    } else if (downHeld || joyDown) {
+      p.speed = Math.max(MIN_SPEED, p.speed - DEC);
+    } else {
+      // Sem input: deriva suavemente para velocidade cruzeiro
+      p.speed += (CRUISE_SPEED - p.speed) * 0.006 * dt;
+    }
+
+    // Chama da turbina: acima de 55% a velocidade
+    const thrustTarget = p.speed > 0.55 ? (p.speed - 0.55) / 0.45 : 0;
+    p.thrust += (thrustTarget - p.thrust) * 0.14;
+  }
+
+  _updatePlayerPosition(p, s, dt) {
+    // Scroll proporcional à velocidade, com inércia
+    const targetScroll = SCROLL_MIN + p.speed * (SCROLL_MAX - SCROLL_MIN);
+    s.scrollSpeed += (targetScroll - s.scrollSpeed) * 0.05 * dt;
+
+    const scrollStep = s.scrollSpeed * dt;
+    s.camY -= scrollStep;
+    p.wy -= scrollStep;
+
+    // O piso de velocidade ainda leva o aviao ate o fundo util da tela.
+    const targetScreenY = this._getPlayerScreenYForSpeed(p.speed);
+    p.screenY += (targetScreenY - p.screenY) * 0.025 * dt;
+    p.wy = s.camY + p.screenY;
+
+    // Movimento horizontal
+    let dx = 0;
+    if (keys['ArrowLeft'] || keys['a'] || keys['A']) dx = -1;
+    if (keys['ArrowRight'] || keys['d'] || keys['D']) dx = 1;
+    if (joyState.active) dx = joyState.dx;
+
+    if (Math.abs(dx) > 0.1) {
+      p.vx += (dx * HSPD - p.vx) * 0.13 * dt;
+    } else {
+      p.vx *= Math.pow(0.78, dt);
+    }
+    p.lean += (Math.max(-1, Math.min(1, p.vx / HSPD)) - p.lean) * 0.14 * dt;
+    p.wx = Math.max(28, Math.min(W - 28, p.wx + p.vx * dt));
+  }
+
+  _updatePlayerShoot(p, s, dt) {
+    if (p.shootT > 0) p.shootT -= dt;
+    if (p.auxShootT > 0) p.auxShootT -= dt;
+    if (p.heavyShootT > 0) p.heavyShootT -= dt;
+    if (p.flash > 0) p.flash -= dt;
+
+    const shootHeld = keys[' '] || btnState.shoot;
+    if (shootHeld) {
+      this._firePrimaryWeapons(p, s);
+      this._fireAuxWeapons(p, s);
+    }
+
+    if (p.blinkT > 0) p.blinkT -= dt;
+  }
+
+  _firePrimaryWeapons(p, s) {
+    let cadence = 6;
+    let barrels = [{ x: 0, y: -26 }];
+
+    if (p.weaponLevel === 1) {
+      cadence = 5.5;
+      barrels = [{ x: -16, y: -10 }, { x: 16, y: -10 }];
+    } else if (p.weaponLevel === 2) {
+      cadence = 3.2;
+      barrels = [{ x: -16, y: -10 }, { x: 16, y: -10 }];
+    } else if (p.weaponLevel === 3) {
+      cadence = 2.8;
+      barrels = [{ x: 0, y: -26 }];
+    } else if (p.weaponLevel >= 4) {
+      cadence = 2.7;
+      barrels = [{ x: -16, y: -10 }, { x: 16, y: -10 }];
+    }
+
+    if (p.shootT > 0) return;
+    p.shootT = cadence;
+    p.flash = 4;
+    playShot();
+
+    for (const barrel of barrels) {
+      s.bullets.push({
+        wx: p.wx + barrel.x,
+        wy: p.wy + barrel.y,
+        vx: p.vx * 0.18,
+        vy: -11.5,
+        life: 58,
+        own: 'p'
+      });
+    }
+  }
+
+  _fireAuxWeapons(p, s) {
+    if (p.weaponLevel === 3) {
+      if (p.auxShootT > 0) return;
+      p.auxShootT = 32;
+      s.bullets.push(this._createPlayerWingMissile(p, -18));
+      s.bullets.push(this._createPlayerWingMissile(p, 18));
+      return;
+    }
+
+    if (p.weaponLevel === 4 && p.heavyShootT <= 0) {
+      p.heavyShootT = 80;
+      s.bullets.push({
+        wx: p.wx,
+        wy: p.wy + 10,
+        vx: p.vx * 0.12,
+        vy: -7.2,
+        life: 46,
+        own: 'p',
+        heavyPlayerMissile: true,
+        blastRadius: 125
+      });
+      return;
+    }
+
+    if (p.weaponLevel >= 5 && p.auxShootT <= 0) {
+      const target = this._findNearestEnemy(s, p.wx, p.wy);
+      if (!target) return;
+      p.auxShootT = 42;
+      s.bullets.push(this._createPlayerGuidedMissile(p, target));
+    }
+  }
+
+  _createPlayerWingMissile(player, offsetX) {
+    return {
+      wx: player.wx + offsetX,
+      wy: player.wy - 8,
+      vx: player.vx * 0.1 + (offsetX < 0 ? -0.35 : 0.35),
+      vy: -7.8,
+      life: 48,
+      own: 'p',
+      playerMissile: true
+    };
+  }
+
+  _createPlayerGuidedMissile(player, target) {
+    return {
+      wx: player.wx,
+      wy: player.wy - 2,
+      vx: player.vx * 0.08,
+      vy: -6.4,
+      angle: 0,
+      speed: 6.4,
+      turnRate: 0.075,
+      life: 85,
+      own: 'p',
+      playerMissile: true,
+      guidedPlayerMissile: true,
+      targetId: target
+    };
+  }
+
+  _cleanupOffscreenEnemies(s) {
+    for (let i = s.enemies.length - 1; i >= 0; i--) {
+      if (s.enemies[i].wy > s.camY + H * 1.6) {
+        s.enemies.splice(i, 1);
+      }
+    }
+  }
+
+  _cleanupOffscreenHpPacks(s) {
+    for (let i = s.hpPacks.length - 1; i >= 0; i--) {
+      if (s.hpPacks[i].wy > s.camY + H * 1.7) {
+        s.hpPacks.splice(i, 1);
+      }
+    }
+  }
+
+  _cleanupOffscreenArmamentPacks(s) {
+    for (let i = s.armamentPacks.length - 1; i >= 0; i--) {
+      if (s.armamentPacks[i].wy > s.camY + H * 1.7) {
+        s.armamentPacks.splice(i, 1);
+      }
+    }
+  }
+
+  _updateEnemies(s, dt) {
+    const p = s.player;
+    for (const e of s.enemies) {
+      const ex = p.wx - e.wx;
+      const ey = p.wy - e.wy;
+      const dist = Math.sqrt(ex * ex + ey * ey);
+
+      e.shootT -= dt;
+      e.moveT -= dt;
+      if (e.blinkT > 0) e.blinkT -= dt;
+
+      if (e.type === 'soldier') {
+        this._updateSoldier(e, ex, ey, dist, dt, s);
+      } else if (e.type === 'missileTank') {
+        this._updateMissileTank(e, ex, ey, dist, dt, s);
+      } else {
+        this._updateTank(e, ex, ey, dist, dt, s);
+      }
+    }
+  }
+
+  _updateHpPacks(s) {
+    const p = s.player;
+    for (let i = s.hpPacks.length - 1; i >= 0; i--) {
+      const pack = s.hpPacks[i];
+      if (p.hp < PLAYER_MAX_HP && Math.hypot(pack.wx - p.wx, pack.wy - p.wy) < 28) {
+        p.hp = PLAYER_MAX_HP;
+        s.hpPacks.splice(i, 1);
+      }
+    }
+  }
+
+  _updateArmamentPacks(s) {
+    const p = s.player;
+    for (let i = s.armamentPacks.length - 1; i >= 0; i--) {
+      const pack = s.armamentPacks[i];
+      if (Math.hypot(pack.wx - p.wx, pack.wy - p.wy) < 28) {
+        p.weaponLevel = Math.min(MAX_WEAPON_LEVEL, p.weaponLevel + 1);
+        s.armamentPacks.splice(i, 1);
+      }
+    }
+  }
+
+  _updateSoldier(e, ex, ey, dist, dt, s) {
+    if (e.moveT <= 0) {
+      e.moveT = 22 + Math.random() * 28;
+      if (dist < 320) {
+        e.vx = (ex > 0 ? 1 : -1) * (0.5 + Math.random() * 0.45);
+        e.vy = ey / dist * 0.35;
+      } else {
+        e.vx = (Math.random() - 0.5) * 0.8;
+        e.vy = (Math.random() - 0.5) * 0.35;
+      }
+    }
+    e.wx += e.vx * dt;
+    e.wy += e.vy * dt;
+    e.dir = e.vx >= 0 ? 1 : -1;
+    e.legPhase += 0.15 * dt * (Math.abs(e.vx) + 0.2);
+    e.wx = Math.max(12, Math.min(W - 12, e.wx));
+
+    if (e.shootT <= 0 && dist < 320) {
+      e.shootT = 55 + Math.random() * 35;
+      const ba = Math.atan2(ex, -ey);
+      s.bullets.push({
+        wx: e.wx, wy: e.wy,
+        vx: Math.sin(ba) * 4.5 + (Math.random() - 0.5),
+        vy: -Math.cos(ba) * 4.5 + (Math.random() - 0.5),
+        life: 60, own: 'e'
+      });
+    }
+  }
+
+  _updateTank(e, ex, ey, dist, dt, s) {
+    e.angle = Math.atan2(ex, -ey);
+
+    if (e.moveT <= 0) {
+      e.moveT = 70 + Math.random() * 60;
+      const sp = dist < 300 ? 0.45 : 0.25;
+      e.vx = Math.sin(e.angle) * sp;
+      e.vy = -Math.cos(e.angle) * sp;
+    }
+    e.wx += e.vx * dt;
+    e.wy += e.vy * dt;
+    e.wx = Math.max(22, Math.min(W - 22, e.wx));
+
+    if (e.shootT <= 0 && dist < 380) {
+      e.shootT = 80 + Math.random() * 40;
+      s.bullets.push({
+        wx: e.wx, wy: e.wy,
+        vx: Math.sin(e.angle) * 5.2,
+        vy: -Math.cos(e.angle) * 5.2,
+        life: 68, own: 'e', big: true
+      });
+    }
+  }
+
+  _updateMissileTank(e, ex, ey, dist, dt, s) {
+    e.angle = Math.atan2(ex, -ey);
+    if (e.reloadT > 0) {
+      e.reloadT -= dt;
+      if (e.reloadT <= 0) e.hasMissile = true;
+    }
+
+    if (e.moveT <= 0) {
+      e.moveT = 90 + Math.random() * 70;
+      const sp = dist < 340 ? 0.38 : 0.2;
+      e.vx = Math.sin(e.angle) * sp;
+      e.vy = -Math.cos(e.angle) * sp;
+    }
+    e.wx += e.vx * dt;
+    e.wy += e.vy * dt;
+    e.wx = Math.max(24, Math.min(W - 24, e.wx));
+
+    const verticalAhead = e.wy < s.player.wy - 30;
+    const launchWindow = dist < 520 && verticalAhead;
+
+    if (e.hasMissile && e.shootT <= 0 && launchWindow) {
+      e.shootT = 150 + Math.random() * 50;
+      e.hasMissile = false;
+      e.reloadT = 170 + Math.random() * 50;
+      s.bullets.push({
+        wx: e.wx,
+        wy: e.wy - 22,
+        vx: Math.sin(e.angle) * 3.1,
+        vy: -Math.cos(e.angle) * 3.1,
+        angle: e.angle,
+        speed: 3.1,
+        turnRate: 0.022,
+        seekerT: 50,
+        wobble: (Math.random() * 2 - 1) * 0.018,
+        life: 180,
+        own: 'e',
+        missile: true
+      });
+    }
+  }
+
+  _updateBullets(s, dt) {
+    const p = s.player;
+    for (let i = s.bullets.length - 1; i >= 0; i--) {
+      const b = s.bullets[i];
+      if (b.guidedPlayerMissile) this._updatePlayerGuidedMissile(b, s, dt);
+      if (b.missile) this._updateMissile(b, p, dt);
+      b.wx += b.vx * dt;
+      b.wy += b.vy * dt;
+      b.life -= dt;
+
+      // Fora da tela ou expirou
+      if (b.life <= 0 || b.wx < -10 || b.wx > W + 10 || b.wy < s.camY - 40 || b.wy > s.camY + H + 80) {
+        if (b.heavyPlayerMissile) {
+          this._detonateHeavyMissile(b, s);
+        }
+        if (b.missile) {
+          s.exps.push(createExplosion(b.wx, b.wy, false));
+        }
+        s.bullets.splice(i, 1);
+        continue;
+      }
+
+      for (let j = s.hpPacks.length - 1; j >= 0; j--) {
+        if (b.own !== 'p') break;
+        const pack = s.hpPacks[j];
+        if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
+          pack.hp--;
+          s.bullets.splice(i, 1);
+          if (pack.hp <= 0) {
+            s.exps.push(createExplosion(pack.wx, pack.wy, false));
+            s.hpPacks.splice(j, 1);
+          }
+          break;
+        }
+      }
+      if (!s.bullets[i]) continue;
+
+      if (b.own === 'p') {
+        // Colisão bala-do-jogador × inimigo
+        for (let j = s.enemies.length - 1; j >= 0; j--) {
+          const e = s.enemies[j];
+          const r = this._getEnemyRadius(e);
+          if (Math.hypot(b.wx - e.wx, b.wy - e.wy) < r) {
+            if (b.heavyPlayerMissile) {
+              this._detonateHeavyMissile(b, s);
+              s.bullets.splice(i, 1);
+              break;
+            }
+            e.hp--;
+            e.blinkT = 10;
+            s.bullets.splice(i, 1);
+            if (e.hp <= 0) {
+              s.exps.push(createExplosion(e.wx, e.wy, e.type !== 'soldier'));
+              s.score += this._getEnemyScore(e);
+              s.kills++;
+              s.enemies.splice(j, 1);
+            }
+            break;
+          }
+        }
+      } else {
+        // Colisão bala-inimiga × jogador
+        const hitRadius = b.missile ? 28 : 24;
+        if (p.blinkT <= 0 && Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius) {
+          p.hp -= b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
+          p.weaponLevel = Math.max(0, p.weaponLevel - 1);
+          p.blinkT = 30;
+          s.bullets.splice(i, 1);
+          s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
+
+          if (p.hp <= 0) {
+            this._handlePlayerDeath();
+          }
+        }
+      }
+    }
+  }
+
+  _updateMissile(b, player, dt) {
+    const targetAngle = Math.atan2(player.wx - b.wx, -(player.wy - b.wy));
+    let delta = targetAngle - b.angle;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+
+    if (b.seekerT > 0) {
+      b.seekerT -= dt;
+    }
+
+    const lockLost = Math.abs(delta) > 0.75;
+    if (b.seekerT > 0 && !lockLost) {
+      const steer = Math.max(-b.turnRate * dt, Math.min(b.turnRate * dt, delta));
+      b.angle += steer;
+    } else {
+      b.angle += (b.wobble || 0) * dt;
+    }
+
+    b.speed = Math.min(4.1, b.speed + 0.012 * dt);
+    b.vx = Math.sin(b.angle) * b.speed;
+    b.vy = -Math.cos(b.angle) * b.speed;
+  }
+
+  _updatePlayerGuidedMissile(b, s, dt) {
+    let target = this._findNearestEnemy(s, b.wx, b.wy);
+    if (!target) return;
+
+    const targetAngle = Math.atan2(target.wx - b.wx, -(target.wy - b.wy));
+    let delta = targetAngle - b.angle;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+
+    const steer = Math.max(-b.turnRate * dt, Math.min(b.turnRate * dt, delta));
+    b.angle += steer;
+    b.speed = Math.min(7.2, b.speed + 0.02 * dt);
+    b.vx = Math.sin(b.angle) * b.speed;
+    b.vy = -Math.cos(b.angle) * b.speed;
+  }
+
+  _detonateHeavyMissile(b, s) {
+    s.exps.push(createExplosion(b.wx, b.wy, true));
+    for (let j = s.enemies.length - 1; j >= 0; j--) {
+      const enemy = s.enemies[j];
+      if (Math.hypot(enemy.wx - b.wx, enemy.wy - b.wy) <= (b.blastRadius || 125)) {
+        s.exps.push(createExplosion(enemy.wx, enemy.wy, enemy.type !== 'soldier'));
+        s.score += this._getEnemyScore(enemy);
+        s.kills++;
+        s.enemies.splice(j, 1);
+      }
+    }
+  }
+
+  _handlePlayerDeath() {
+    const s = this.state;
+    const p = s.player;
+
+    s.exps.push(createExplosion(p.wx, p.wy, true));
+    playBoom();
+    s.lives--;
+    updateLivesUI(s.lives);
+
+    if (s.lives <= 0) {
+      s.over = true;
+    } else {
+      this._respawnPlayer();
+    }
+  }
+
+  _respawnPlayer() {
+    const s = this.state;
+    const p = s.player;
+    p.hp = PLAYER_MAX_HP;
+    p.speed = 0.3;
+    p.thrust = 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.blinkT = RESPAWN_INVINCIBILITY;
+    p.screenY = this._getPlayerScreenYForSpeed(p.speed);
+    p.wy = s.camY + p.screenY;
+    p.wx = 350;
+    // Remove balas inimigas para dar um respiro ao jogador
+    s.bullets = s.bullets.filter(b => b.own !== 'e');
+    showRespawnMsg(s.lives);
+  }
+
+  _getPlayerScreenYForSpeed(speed) {
+    const normalizedSpeed = Math.max(0, Math.min(1, (speed - MIN_SPEED) / (1 - MIN_SPEED)));
+    const screenRange = PLAYER_SCREEN_BOTTOM - PLAYER_SCREEN_TOP;
+    return H * (PLAYER_SCREEN_BOTTOM - normalizedSpeed * screenRange);
+  }
+
+  _updateExplosions(s, dt) {
+    for (let i = s.exps.length - 1; i >= 0; i--) {
+      if (!updateExplosion(s.exps[i], dt)) {
+        s.exps.splice(i, 1);
+      }
+    }
+  }
+
+  _trySpawnHpPack(s) {
+    const now = performance.now();
+    if (now - s.lastHpPackSpawn < s.hpPackSpawnInterval) return;
+    if (s.hpPacks.length >= 1) return;
+
+    const margin = 70;
+    const wx = margin + Math.random() * (W - margin * 2);
+    const wy = s.camY - 560 - Math.random() * 260;
+    s.hpPacks.push({ wx, wy, hp: HP_PACK_HP });
+    s.lastHpPackSpawn = now;
+    s.hpPackSpawnInterval = this._nextHpPackInterval();
+  }
+
+  _nextHpPackInterval() {
+    return HP_PACK_SPAWN_MIN + Math.random() * (HP_PACK_SPAWN_MAX - HP_PACK_SPAWN_MIN);
+  }
+
+  _trySpawnArmamentPack(s) {
+    const now = performance.now();
+    if (now - s.lastArmamentPackSpawn < s.armamentPackSpawnInterval) return;
+    if (s.armamentPacks.length >= 1) return;
+    if (s.player.weaponLevel >= MAX_WEAPON_LEVEL) return;
+
+    const margin = 70;
+    const wx = margin + Math.random() * (W - margin * 2);
+    const wy = s.camY - 620 - Math.random() * 260;
+    s.armamentPacks.push({ wx, wy });
+    s.lastArmamentPackSpawn = now;
+    s.armamentPackSpawnInterval = this._nextArmamentPackInterval();
+  }
+
+  _nextArmamentPackInterval() {
+    return ARMAMENT_PACK_SPAWN_MIN + Math.random() * (ARMAMENT_PACK_SPAWN_MAX - ARMAMENT_PACK_SPAWN_MIN);
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  //  RENDER
+  // ══════════════════════════════════════════════════════════════
+  render() {
+    const s = this.state;
+    const ctx = this.ctx;
+    const camY = s.camY;
+
+    drawTerrain(ctx, camY);
+    drawStaticObjects(ctx, camY);
+
+    // Inimigos ordenados por Y (quem está mais atrás é desenhado primeiro)
+    const sorted = [...s.enemies].sort((a, b) => a.wy - b.wy);
+    for (const e of sorted) {
+      const sx = e.wx;
+      const sy = e.wy - camY;
+      if (sy < -90 || sy > H + 90) continue;
+      const fadeAlpha = this._edgeFadeAlpha(sy, 60, 70);
+      if (fadeAlpha <= 0) continue;
+      const blink = e.blinkT > 0 && Math.floor(e.blinkT / 3) % 2 === 0;
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
+        if (e.type === 'tank') {
+          drawDefaultTank(ctx, sx, sy, e.angle, blink);
+        } else if (e.type === 'missileTank') {
+          drawMissileTank(ctx, sx, sy, e.angle, blink, e.hasMissile);
+        }
+      else drawSoldier(ctx, sx, sy, e.dir, e.legPhase, blink);
+
+      // Barra de HP do tanque
+      if ((e.type === 'tank' || e.type === 'missileTank') && e.hp < (e.type === 'missileTank' ? 4 : 3)) {
+        const maxHp = e.type === 'missileTank' ? 4 : 3;
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(sx - 17, sy - 46, 34, 5);
+        ctx.fillStyle = e.type === 'missileTank' ? '#7df' : '#4f4';
+        ctx.fillRect(sx - 17, sy - 46, 34 * (e.hp / maxHp), 5);
+      }
+      ctx.restore();
+    }
+
+    // Balas
+    for (const b of s.bullets) drawBullet(ctx, b, camY);
+
+    // Pickups de vida
+    for (const pack of s.hpPacks) {
+      const sy = pack.wy - camY;
+      if (sy < -80 || sy > H + 80) continue;
+      const fadeAlpha = this._edgeFadeAlpha(sy, 60, 70);
+      if (fadeAlpha <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
+      drawHealthPack(ctx, pack.wx, sy, 1 - pack.hp / HP_PACK_HP);
+      ctx.restore();
+    }
+
+    // Pickups de armamento
+    for (const pack of s.armamentPacks) {
+      const sy = pack.wy - camY;
+      if (sy < -80 || sy > H + 80) continue;
+      const fadeAlpha = this._edgeFadeAlpha(sy, 60, 70);
+      if (fadeAlpha <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = fadeAlpha;
+      drawArmamentPack(ctx, pack.wx, sy);
+      ctx.restore();
+    }
+
+    // Explosões
+    for (const e of s.exps) drawExplosion(ctx, e, camY);
+
+    this._drawSpeedLines(s.player.speed);
+
+    // Avião do jogador (pisca quando invencível)
+    const p = s.player;
+    const pBlink = p.blinkT > 0 && Math.floor(p.blinkT / 4) % 2 === 0;
+    if (!pBlink) {
+      drawPlane(ctx, p.wx, p.screenY, p.lean, p.flash > 0, p.thrust);
+    }
+  }
+
+  _drawSpeedLines(speed) {
+    if (speed < 0.65) return;
+    const intensity = (speed - 0.65) / 0.35;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = intensity * 0.18;
+    ctx.strokeStyle = 'rgba(255,255,220,0.9)';
+    for (let i = 0; i < 12; i++) {
+      const x = Math.random() * W;
+      const len = 20 + Math.random() * 50 * intensity;
+      ctx.lineWidth = 0.5 + Math.random() * 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + Math.random() * 6 - 3, len);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _getEnemyRadius(enemy) {
+    return enemy.type === 'soldier' ? 13 : 21;
+  }
+
+  _getEnemyScore(enemy) {
+    if (enemy.type === 'missileTank') return SCORE_MISSILE_TANK;
+    if (enemy.type === 'tank') return SCORE_TANK;
+    return SCORE_SOLDIER;
+  }
+
+  _findNearestEnemy(s, wx, wy) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const enemy of s.enemies) {
+      const dist = Math.hypot(enemy.wx - wx, enemy.wy - wy);
+      if (dist < bestDist) {
+        best = enemy;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  _edgeFadeAlpha(screenY, topFade, bottomFade) {
+    if (screenY < -topFade || screenY > H + bottomFade) return 0;
+    if (screenY < 0) return 1 + screenY / topFade;
+    if (screenY > H) return 1 - (screenY - H) / bottomFade;
+    return 1;
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  //  MAIN LOOP
+  // ══════════════════════════════════════════════════════════════
+  loop(ts) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, W, H);
+
+    const dt = Math.min((ts - this.lastT) / 16.67, 3);
+    this.lastT = ts;
+
+    if (this.gameState === 'intro') {
+      drawIntro(ctx, ts);
+    } else if (this.gameState === 'playing') {
+      if (!this.state.over) {
+        this.update(dt);
+        this.render();
+      } else {
+        this.render();
+        fillGameOverStats(this.state);
+        showGameOver();
+        hideHUD();
+        document.getElementById('pause-btn').style.display = 'none';
+        this.gameState = 'over';
+      }
+    } else if (this.gameState === 'paused') {
+      this.render();
+      drawPausedOverlay(ctx, W, H);
+    } else if (this.gameState === 'over') {
+      this.render();
+    }
+
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /** Inicia o loop do jogo */
+  run() {
+    this.raf = requestAnimationFrame(this.loop);
+  }
+}

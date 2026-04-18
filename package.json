@@ -1,0 +1,13 @@
+{
+  "name": "desert-strike",
+  "version": "1.0.0",
+  "description": "Jogo 2.5D de combate aéreo em HTML5 Canvas puro",
+  "author": "Luiz Antonio Celiberto Junior",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "dev": "npx http-server -p 8000 -c-1"
+  },
+  "keywords": ["game", "canvas", "javascript", "2.5d", "arcade"]
+}

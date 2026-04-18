@@ -1,0 +1,25 @@
+# Editor
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node (caso adicione ferramentas no futuro)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+package-lock.json
+
+# Build
+dist/
+build/
+
+# Logs
+*.log
