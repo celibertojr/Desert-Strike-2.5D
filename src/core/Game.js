@@ -94,7 +94,8 @@ export class Game {
 
     this._setupModalCallbacks();
     this._loadEntitySprites();
-    playIntroMusic();
+    // Nao chamar playIntroMusic() aqui: a autoplay policy bloqueia sem gesto
+    // do usuario. O unlockIntroAudio em main.js dispara no primeiro pointerdown/keydown.
   }
 
   _setupModalCallbacks() {
