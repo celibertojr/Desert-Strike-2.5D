@@ -49,6 +49,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if p in ('/', '/index.html', '/asset-editor.html'):
             self._file(TOOLS / 'asset-editor.html')
 
+        elif p == '/asset-viewer.html':
+            self._file(TOOLS / 'asset-viewer.html')
+
         elif p == '/api/files':
             files = sorted(f.name for f in ENTITIES.glob('*.js')
                            if '_bkp_' not in f.name)
