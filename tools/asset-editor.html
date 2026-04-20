@@ -139,6 +139,7 @@ input[type=color]{width:0;height:0;opacity:0;position:absolute}
     <div class="dd-sep"></div>
     <div class="dd-item" data-action="save" id="mi-save">Salvar<span class="key">Ctrl+S</span></div>
     <div class="dd-item" data-action="backup">Fazer backup<span class="key">Ctrl+B</span></div>
+    <div class="dd-item" data-action="export-svg">Converter para SVG</div>
     <div class="dd-item" data-action="backups">Gerenciar backups…</div>
     <div class="dd-sep"></div>
     <div class="dd-item" data-action="viewer">Abrir Viewer ↗</div>
@@ -190,6 +191,7 @@ input[type=color]{width:0;height:0;opacity:0;position:absolute}
   <button class="tool-btn" data-tool="ellipse"    title="Elipse (E)">&#11835;</button>
   <button class="tool-btn" data-tool="line"       title="Linha (L)">&#9135;</button>
   <button class="tool-btn" data-tool="polygon"    title="Polígono (P)">&#11039;</button>
+  <button class="tool-btn" data-tool="erase"      title="Borracha (X)">&#9003;</button>
   <div class="sep"></div>
   <span class="prop-label">Fill</span>
   <div class="color-btn" id="fill-btn" title="Cor de preenchimento"></div>
@@ -206,6 +208,9 @@ input[type=color]{width:0;height:0;opacity:0;position:absolute}
   <div class="sep"></div>
   <span class="prop-label">R</span>
   <input type="number" id="cr-input" value="3" min="0" max="40" step="1" title="Raio dos cantos (roundRect)">
+  <div class="sep"></div>
+  <span class="prop-label">Handle</span>
+  <input type="number" id="handle-input" value="8" min="4" max="24" step="1" title="Tamanho dos pontos de edição">
   <div class="sep"></div>
   <span class="prop-label">α</span>
   <input type="range"  id="opacity-slider" min="0.05" max="1" step="0.05" value="1" title="Opacidade">
@@ -229,6 +234,14 @@ input[type=color]{width:0;height:0;opacity:0;position:absolute}
     <div id="canvas-toolbar">
       <button id="btn-run-visual" class="active">&#9654; Visual</button>
       <button id="btn-run-code">&#9654; Código</button>
+      <button id="btn-export-svg" title="Exportar as formas atuais para SVG">SVG</button>
+      <span style="color:#888">Função visual:</span>
+      <select id="visual-function"
+              style="min-width:150px;background:#1a1a1a;border:1px solid #444;color:#9cdcfe;padding:2px 6px;font:11px monospace;border-radius:2px"
+              title="Função do arquivo para edição visual">
+        <option value="">(selecionar)</option>
+      </select>
+      <button id="btn-import-function" title="Importar função selecionada">Importar</button>
       <span id="zoom-label">100%</span>
       <button onclick="zoomSet(1)">&#8635; Reset</button>
       <button onclick="centerView()">&#8982; Centralizar</button>
@@ -335,10 +348,13 @@ const state = {
   lineWidth: 1,
   cornerRadius: 3,
   opacity: 1,
+  handleSize: 8,
   zoom: 1,
   panX: 0, panY: 0,
   mode: 'visual',   // 'visual' | 'code'
   currentFile: null,
+  visualFunction: '',
+  visualMeta: null,
   dirty: false,
   drawing: false,
   drawStart: null,
@@ -349,6 +365,9 @@ const state = {
   showCoords: true,
   altDown: false,
   panStart: null,
+  dragMode: null,
+  dragHandle: null,
+  dragPoint: null,
 };
 
 let shapeCounter = 0;
@@ -503,7 +522,26 @@ function drawShape(ctx, s, selected = false, preview = false) {
     if (bb) ctx.strokeRect(bb.x - 2/state.zoom, bb.y - 2/state.zoom,
                            bb.w + 4/state.zoom, bb.h + 4/state.zoom);
     ctx.setLineDash([]);
+    drawEditHandles(ctx, s);
   }
+  ctx.restore();
+}
+
+function drawEditHandles(ctx, s) {
+  const size = state.handleSize / state.zoom;
+  const half = size / 2;
+  const points = getEditPoints(s);
+  ctx.save();
+  ctx.setLineDash([]);
+  points.forEach(p => {
+    ctx.fillStyle = p.kind === 'vertex' ? '#ffd166' : '#4af';
+    ctx.strokeStyle = '#0b1117';
+    ctx.lineWidth = 1 / state.zoom;
+    ctx.beginPath();
+    ctx.rect(p.x - half, p.y - half, size, size);
+    ctx.fill();
+    ctx.stroke();
+  });
   ctx.restore();
 }
 
@@ -542,6 +580,55 @@ function getBBox(s) {
   return null;
 }
 
+function getEditPoints(s) {
+  const bb = getBBox(s);
+  if (!bb) return [];
+  if (s.type === 'line') {
+    return [
+      { kind: 'vertex', index: 0, x: s.x, y: s.y },
+      { kind: 'vertex', index: 1, x: s.x2, y: s.y2 },
+    ];
+  }
+  if (s.type === 'polygon') {
+    return s.points.map(([x, y], index) => ({ kind: 'vertex', index, x, y }));
+  }
+  return [
+    { kind: 'handle', handle: 'nw', x: bb.x, y: bb.y },
+    { kind: 'handle', handle: 'n', x: bb.x + bb.w / 2, y: bb.y },
+    { kind: 'handle', handle: 'ne', x: bb.x + bb.w, y: bb.y },
+    { kind: 'handle', handle: 'e', x: bb.x + bb.w, y: bb.y + bb.h / 2 },
+    { kind: 'handle', handle: 'se', x: bb.x + bb.w, y: bb.y + bb.h },
+    { kind: 'handle', handle: 's', x: bb.x + bb.w / 2, y: bb.y + bb.h },
+    { kind: 'handle', handle: 'sw', x: bb.x, y: bb.y + bb.h },
+    { kind: 'handle', handle: 'w', x: bb.x, y: bb.y + bb.h / 2 },
+  ];
+}
+
+function hitTestEditPoint(gx, gy) {
+  if (state.selected < 0) return null;
+  const shape = state.shapes[state.selected];
+  const radius = (state.handleSize / state.zoom) * 0.7;
+  const points = getEditPoints(shape);
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i];
+    if (Math.abs(gx - p.x) <= radius && Math.abs(gy - p.y) <= radius) {
+      return p;
+    }
+  }
+  return null;
+}
+
+function hitTestShape(gx, gy) {
+  for (let i = state.shapes.length - 1; i >= 0; i--) {
+    if (!state.shapes[i].visible) continue;
+    const bb = getBBox(state.shapes[i]);
+    if (bb && gx >= bb.x && gx <= bb.x + bb.w && gy >= bb.y && gy <= bb.y + bb.h) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 // ═══════════════════════════════════════════════════════════════
 //  MOUSE EVENTS
 // ═══════════════════════════════════════════════════════════════
@@ -559,6 +646,22 @@ canvas.addEventListener('mousemove', e => {
     state.panY += (e.offsetY - mouseDownPos.y) / state.zoom;
     mouseDownPos = { x: e.offsetX, y: e.offsetY };
     render(); return;
+  }
+
+  if (state.dragMode === 'resize' && state.selected >= 0 && state.drawStart) {
+    resizeShapeFromHandle(state.shapes[state.selected], state.dragHandle, state.drawStart, gx, gy);
+    generateCode();
+    updateShapesList();
+    render();
+    return;
+  }
+
+  if (state.dragMode === 'vertex' && state.selected >= 0 && state.dragPoint) {
+    moveShapeVertex(state.shapes[state.selected], state.dragPoint.index, gx, gy);
+    generateCode();
+    updateShapesList();
+    render();
+    return;
   }
 
   if (!state.drawing || !state.drawStart) { render(); return; }
@@ -586,18 +689,41 @@ canvas.addEventListener('mousedown', e => {
   if (state.altDown) return;
   const [gx, gy] = toGame(e.offsetX, e.offsetY);
 
-  if (state.tool === 'select') {
-    // Hit test em ordem reversa (último desenhado = topo)
-    let hit = -1;
-    for (let i = state.shapes.length - 1; i >= 0; i--) {
-      if (!state.shapes[i].visible) continue;
-      const bb = getBBox(state.shapes[i]);
-      if (bb && gx >= bb.x && gx <= bb.x+bb.w && gy >= bb.y && gy <= bb.y+bb.h) {
-        hit = i; break;
-      }
+  if (state.tool === 'erase') {
+    const hit = hitTestShape(gx, gy);
+    if (hit >= 0) {
+      state.selected = hit;
+      deleteSelectedShape();
+      status('Forma apagada.');
     }
+    return;
+  }
+
+  if (state.tool === 'select') {
+    const pointHit = hitTestEditPoint(gx, gy);
+    if (pointHit) {
+      pushHistory();
+      state.drawing = true;
+      state.drawStart = { ...getBBox(state.shapes[state.selected]) };
+      state.drawPreview = null;
+      if (pointHit.kind === 'vertex') {
+        state.dragMode = 'vertex';
+        state.dragPoint = pointHit;
+      } else {
+        state.dragMode = 'resize';
+        state.dragHandle = pointHit.handle;
+      }
+      return;
+    }
+    // Hit test em ordem reversa (último desenhado = topo)
+    const hit = hitTestShape(gx, gy);
     selectShape(hit);
-    if (hit >= 0) { state.drawing = true; state.drawStart = [gx, gy]; }
+    if (hit >= 0) {
+      state.drawing = true;
+      state.dragMode = 'move';
+      state.drawPreview = null;
+      state.drawStart = [gx, gy];
+    }
     return;
   }
 
@@ -619,8 +745,7 @@ canvas.addEventListener('mouseup', e => {
   const [gx, gy] = toGame(e.offsetX, e.offsetY);
 
   if (state.tool === 'select') {
-    // Mover forma selecionada
-    if (state.selected >= 0 && state.drawStart) {
+    if (state.dragMode === 'move' && state.selected >= 0 && Array.isArray(state.drawStart)) {
       const [sx, sy] = state.drawStart;
       const dx = gx - sx, dy = gy - sy;
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
@@ -628,8 +753,16 @@ canvas.addEventListener('mouseup', e => {
         moveShape(state.shapes[state.selected], dx, dy);
         generateCode();
       }
+    } else if ((state.dragMode === 'resize' || state.dragMode === 'vertex') && state.selected >= 0) {
+      generateCode();
     }
-    state.drawing = false; state.drawStart = null; render(); return;
+    state.drawing = false;
+    state.drawStart = null;
+    state.dragMode = null;
+    state.dragHandle = null;
+    state.dragPoint = null;
+    render();
+    return;
   }
 
   if (state.drawPreview) {
@@ -701,6 +834,51 @@ function moveShape(s, dx, dy) {
   }
 }
 
+function moveShapeVertex(s, index, gx, gy) {
+  if (s.type === 'line') {
+    if (index === 0) { s.x = gx; s.y = gy; }
+    else { s.x2 = gx; s.y2 = gy; }
+    return;
+  }
+  if (s.type === 'polygon' && s.points[index]) {
+    s.points[index] = [gx, gy];
+  }
+}
+
+function resizeShapeFromHandle(s, handle, startBox, gx, gy) {
+  let x1 = startBox.x;
+  let y1 = startBox.y;
+  let x2 = startBox.x + startBox.w;
+  let y2 = startBox.y + startBox.h;
+
+  if (handle.includes('n')) y1 = gy;
+  if (handle.includes('s')) y2 = gy;
+  if (handle.includes('w')) x1 = gx;
+  if (handle.includes('e')) x2 = gx;
+
+  if (x1 > x2) [x1, x2] = [x2, x1];
+  if (y1 > y2) [y1, y2] = [y2, y1];
+
+  const w = Math.max(1, x2 - x1);
+  const h = Math.max(1, y2 - y1);
+
+  if (s.type === 'rect' || s.type === 'roundrect') {
+    s.x = x1;
+    s.y = y1;
+    s.w = w;
+    s.h = h;
+  } else if (s.type === 'ellipse') {
+    s.x = x1 + w / 2;
+    s.y = y1 + h / 2;
+    s.w = w;
+    s.h = h;
+  } else if (s.type === 'circle') {
+    s.x = x1 + w / 2;
+    s.y = y1 + h / 2;
+    s.r = Math.max(1, Math.max(w, h) / 2);
+  }
+}
+
 function selectShape(idx) {
   state.selected = idx;
   updateShapesList();
@@ -748,17 +926,37 @@ function updateShapesList() {
 //  CODE GENERATION
 // ═══════════════════════════════════════════════════════════════
 function generateCode() {
+  const snippet = buildVisualSnippet();
+  if (state.visualFunction) {
+    const merged = replaceSelectedFunctionBody(document.getElementById('code-area').value, state.visualFunction, buildVisualFunctionBody());
+    document.getElementById('code-area').value = merged || snippet;
+  } else {
+    document.getElementById('code-area').value = snippet;
+  }
+  markDirty();
+  if (state.mode === 'code') runCodeOnCanvas();
+}
+
+function buildVisualSnippet() {
   const lines = [];
   state.shapes.forEach(s => {
+    if (s.beforeLines?.length) lines.push(...s.beforeLines);
     if (!s.visible) return;
     lines.push('ctx.save();');
-    if (s.opacity !== 1) lines.push(`ctx.globalAlpha = ${s.opacity};`);
+    const alphaExpr = emitShapeValue(s, 'opacity', s.opacity);
+    if (s.opacity !== 1 || (s.codeExprs && s.codeExprs.opacity)) lines.push(`ctx.globalAlpha = ${alphaExpr};`);
     const hf = s.fillEnabled && s.fill;
     const hs = s.strokeEnabled && s.stroke;
-    if (hf) lines.push(`ctx.fillStyle = '${s.fill}';`);
-    if (hs) { lines.push(`ctx.strokeStyle = '${s.stroke}';`);
-               lines.push(`ctx.lineWidth = ${s.lineWidth};`); }
-    const x=r(s.x), y=r(s.y), w=r(s.w), h=r(s.h), cr=r(s.r||3);
+    if (hf) lines.push(`ctx.fillStyle = ${emitStyleExpr(s, 'fill')};`);
+    if (hs) {
+      lines.push(`ctx.strokeStyle = ${emitStyleExpr(s, 'stroke')};`);
+      lines.push(`ctx.lineWidth = ${emitShapeValue(s, 'lineWidth', s.lineWidth)};`);
+    }
+    const x = emitShapeValue(s, 'x', s.x);
+    const y = emitShapeValue(s, 'y', s.y);
+    const w = emitShapeValue(s, 'w', s.w);
+    const h = emitShapeValue(s, 'h', s.h);
+    const cr = emitShapeValue(s, 'r', s.r || 3);
     switch (s.type) {
       case 'rect':
         if (hf) lines.push(`ctx.fillRect(${x}, ${y}, ${w}, ${h});`);
@@ -772,28 +970,28 @@ function generateCode() {
         break;
       case 'circle':
         lines.push(`ctx.beginPath();`);
-        lines.push(`ctx.arc(${x}, ${y}, ${r(s.r)}, 0, Math.PI * 2);`);
+        lines.push(`ctx.arc(${x}, ${y}, ${emitShapeValue(s, 'r', s.r)}, 0, Math.PI * 2);`);
         if (hf) lines.push(`ctx.fill();`);
         if (hs) lines.push(`ctx.stroke();`);
         break;
       case 'ellipse':
         lines.push(`ctx.beginPath();`);
-        lines.push(`ctx.ellipse(${x}, ${y}, ${r(s.w/2)}, ${r(s.h/2)}, 0, 0, Math.PI * 2);`);
+        lines.push(`ctx.ellipse(${x}, ${y}, ${emitEllipseRadius(s, 'rx', s.w / 2)}, ${emitEllipseRadius(s, 'ry', s.h / 2)}, 0, 0, Math.PI * 2);`);
         if (hf) lines.push(`ctx.fill();`);
         if (hs) lines.push(`ctx.stroke();`);
         break;
       case 'line':
         lines.push(`ctx.beginPath();`);
         lines.push(`ctx.moveTo(${x}, ${y});`);
-        lines.push(`ctx.lineTo(${r(s.x2)}, ${r(s.y2)});`);
+        lines.push(`ctx.lineTo(${emitShapeValue(s, 'x2', s.x2)}, ${emitShapeValue(s, 'y2', s.y2)});`);
         if (hs) lines.push(`ctx.stroke();`);
         break;
       case 'polygon':
         if (s.points?.length > 1) {
           lines.push(`ctx.beginPath();`);
-          lines.push(`ctx.moveTo(${r(s.points[0][0])}, ${r(s.points[0][1])});`);
+          lines.push(`ctx.moveTo(${emitPointValue(s, 0, 0)}, ${emitPointValue(s, 0, 1)});`);
           for (let i=1;i<s.points.length;i++)
-            lines.push(`ctx.lineTo(${r(s.points[i][0])}, ${r(s.points[i][1])});`);
+            lines.push(`ctx.lineTo(${emitPointValue(s, i, 0)}, ${emitPointValue(s, i, 1)});`);
           lines.push(`ctx.closePath();`);
           if (hf) lines.push(`ctx.fill();`);
           if (hs) lines.push(`ctx.stroke();`);
@@ -803,9 +1001,7 @@ function generateCode() {
     lines.push('ctx.restore();');
     lines.push('');
   });
-  document.getElementById('code-area').value = lines.join('\n');
-  markDirty();
-  runCodeOnCanvas();
+  return lines.join('\n');
 }
 
 function r(n) { return Math.round(n * 100) / 100; }
@@ -868,6 +1064,551 @@ function detectPreviewCall(code) {
   return `${name}(${args.join(', ')})`;
 }
 
+function populateVisualFunctionList(code) {
+  const sel = document.getElementById('visual-function');
+  const names = listFunctionNames(code);
+  const previewName = (detectPreviewCall(code).match(/^([A-Za-z_$][\w$]*)\s*\(/) || [,''])[1];
+  sel.innerHTML = '<option value="">(selecionar)</option>' + names.map(name =>
+    `<option value="${name}">${name}</option>`).join('');
+  if (previewName && names.includes(previewName)) sel.value = previewName;
+  else if (state.visualFunction && names.includes(state.visualFunction)) sel.value = state.visualFunction;
+}
+
+function listFunctionNames(code) {
+  const names = [];
+  const re = /\b(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+  let m;
+  while ((m = re.exec(code))) names.push(m[1]);
+  return names;
+}
+
+function replaceSelectedFunctionBody(code, functionName, newBody) {
+  const range = findFunctionRange(code, functionName);
+  if (!range) return null;
+  return code.slice(0, range.bodyStart) + '\n' + indentBlock(newBody, range.indent + '  ') + '\n' + range.indent + code.slice(range.bodyEnd);
+}
+
+function buildVisualFunctionBody() {
+  const suffix = state.visualMeta?.suffix || [];
+  const parts = [];
+  const snippet = buildVisualSnippet().trimEnd();
+  if (snippet) parts.push(snippet);
+  if (suffix.length) parts.push(suffix.join('\n'));
+  return parts.filter(Boolean).join('\n');
+}
+
+function findFunctionRange(code, functionName) {
+  const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\b(?:export\\s+)?function\\s+${escaped}\\s*\\(`);
+  const match = re.exec(code);
+  if (!match) return null;
+  const braceIdx = code.indexOf('{', match.index);
+  if (braceIdx === -1) return null;
+  const bodyEnd = findMatchingBrace(code, braceIdx);
+  if (bodyEnd === -1) return null;
+  const lineStart = code.lastIndexOf('\n', match.index) + 1;
+  const indent = code.slice(lineStart, match.index).match(/^\s*/)[0];
+  return { start: match.index, bodyStart: braceIdx + 1, bodyEnd, end: bodyEnd + 1, indent };
+}
+
+function findMatchingBrace(code, openIndex) {
+  let depth = 0;
+  let quote = '';
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = openIndex; i < code.length; i++) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') { inBlockComment = false; i++; }
+      continue;
+    }
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '/' && next === '/') { inLineComment = true; i++; continue; }
+    if (ch === '/' && next === '*') { inBlockComment = true; i++; continue; }
+    if (ch === '"' || ch === '\'' || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function indentBlock(text, indent) {
+  return text.split('\n').map(line => line ? indent + line : line).join('\n');
+}
+
+function importSelectedFunctionToVisual() {
+  const functionName = document.getElementById('visual-function').value;
+  if (!functionName) {
+    status('Selecione uma função antes de importar.');
+    return;
+  }
+  const code = document.getElementById('code-area').value;
+  const range = findFunctionRange(code, functionName);
+  if (!range) {
+    status(`Função não encontrada: ${functionName}`);
+    return;
+  }
+  const body = code.slice(range.bodyStart, range.bodyEnd);
+  const parsed = parseFunctionBodyToShapes(body);
+  state.visualFunction = functionName;
+  state.visualMeta = { suffix: parsed.suffix };
+  state.shapes = parsed.shapes;
+  state.selected = -1;
+  state.history = [];
+  state.historyIdx = -1;
+  if (state.shapes.length) pushHistory();
+  updateShapesList();
+  setMode('visual');
+  render();
+  status(state.shapes.length
+    ? `Função ${functionName} importada para edição visual (${state.shapes.length} formas).`
+    : `A função ${functionName} não tem formas compatíveis com edição visual ainda.`);
+}
+
+function parseFunctionBodyToShapes(body) {
+  const rawLines = body.split('\n');
+  let pendingLines = [];
+  const suffix = [];
+  const shapes = [];
+  const style = { fillExpr: null, strokeExpr: null, lineWidthExpr: '1', opacityExpr: '1' };
+  let i = 0;
+
+  while (i < rawLines.length) {
+    const raw = rawLines[i];
+    const line = raw.trim();
+    if (!line) {
+      pendingLines.push(raw);
+      i++;
+      continue;
+    }
+
+    const styleMatch = line.match(/^ctx\.(fillStyle|strokeStyle|lineWidth|globalAlpha)\s*=\s*(.+);$/);
+    if (styleMatch) {
+      const [, prop, expr] = styleMatch;
+      if (prop === 'fillStyle') style.fillExpr = expr.trim();
+      else if (prop === 'strokeStyle') style.strokeExpr = expr.trim();
+      else if (prop === 'lineWidth') style.lineWidthExpr = expr.trim();
+      else if (prop === 'globalAlpha') style.opacityExpr = expr.trim();
+      i++;
+      continue;
+    }
+
+    const fillRect = line.match(/^ctx\.fillRect\((.+)\);$/);
+    if (fillRect) {
+      const args = splitArgs(fillRect[1]);
+      if (args.length === 4) {
+        shapes.push(makeImportedShape('rect', {
+          beforeLines: dedentLines(trimBlankEdgesRaw(pendingLines)),
+          x: evaluateExpr(args[0]),
+          y: evaluateExpr(args[1]),
+          w: evaluateExpr(args[2]),
+          h: evaluateExpr(args[3]),
+          fillEnabled: !!style.fillExpr,
+          strokeEnabled: false,
+          fill: previewStyle(style.fillExpr, '#888888'),
+          stroke: '#000000',
+          lineWidth: 1,
+          opacity: evaluateExpr(style.opacityExpr, 1),
+          codeExprs: { x: args[0], y: args[1], w: args[2], h: args[3], opacity: style.opacityExpr },
+          fillCode: style.fillExpr,
+        }));
+        pendingLines = [];
+        i++;
+        continue;
+      }
+    }
+
+    const strokeRect = line.match(/^ctx\.strokeRect\((.+)\);$/);
+    if (strokeRect) {
+      const args = splitArgs(strokeRect[1]);
+      if (args.length === 4) {
+        shapes.push(makeImportedShape('rect', {
+          beforeLines: dedentLines(trimBlankEdgesRaw(pendingLines)),
+          x: evaluateExpr(args[0]),
+          y: evaluateExpr(args[1]),
+          w: evaluateExpr(args[2]),
+          h: evaluateExpr(args[3]),
+          fillEnabled: false,
+          strokeEnabled: !!style.strokeExpr,
+          fill: '#000000',
+          stroke: previewStyle(style.strokeExpr, '#bbbbbb'),
+          lineWidth: evaluateExpr(style.lineWidthExpr, 1),
+          opacity: evaluateExpr(style.opacityExpr, 1),
+          codeExprs: { x: args[0], y: args[1], w: args[2], h: args[3], lineWidth: style.lineWidthExpr, opacity: style.opacityExpr },
+          strokeCode: style.strokeExpr,
+        }));
+        pendingLines = [];
+        i++;
+        continue;
+      }
+    }
+
+    if (line === 'ctx.beginPath();') {
+      const parsed = parsePathShape(rawLines, i, style);
+      if (parsed) {
+        parsed.shape.beforeLines = dedentLines(trimBlankEdgesRaw(pendingLines));
+        shapes.push(parsed.shape);
+        pendingLines = [];
+        i = parsed.nextIndex;
+        continue;
+      }
+    }
+
+    pendingLines.push(raw);
+    i++;
+  }
+
+  suffix.push(...trimBlankEdgesRaw(pendingLines));
+  return { suffix: dedentLines(suffix), shapes };
+}
+
+function parsePathShape(lines, startIndex, style) {
+  const commands = [];
+  let fill = false;
+  let stroke = false;
+  let i = startIndex + 1;
+  for (; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line === 'ctx.fill();') { fill = true; continue; }
+    if (line === 'ctx.stroke();') { stroke = true; continue; }
+    if (line === 'ctx.closePath();') { commands.push({ cmd: 'closePath' }); continue; }
+    const cmd = line.match(/^ctx\.(roundRect|arc|ellipse|moveTo|lineTo)\((.+)\);$/);
+    if (cmd) {
+      commands.push({ cmd: cmd[1], args: splitArgs(cmd[2]) });
+      continue;
+    }
+    break;
+  }
+  if (!commands.length) return null;
+  const base = {
+    fillEnabled: fill && !!style.fillExpr,
+    strokeEnabled: stroke && !!style.strokeExpr,
+    fill: previewStyle(style.fillExpr, '#888888'),
+    stroke: previewStyle(style.strokeExpr, '#bbbbbb'),
+    lineWidth: evaluateExpr(style.lineWidthExpr, 1),
+    opacity: evaluateExpr(style.opacityExpr, 1),
+    fillCode: style.fillExpr,
+    strokeCode: style.strokeExpr,
+  };
+
+  if (commands.length === 1 && commands[0].cmd === 'roundRect') {
+    const args = commands[0].args;
+    if (args.length >= 5) {
+      return {
+        shape: makeImportedShape('roundrect', {
+          ...base,
+          x: evaluateExpr(args[0]),
+          y: evaluateExpr(args[1]),
+          w: evaluateExpr(args[2]),
+          h: evaluateExpr(args[3]),
+          r: evaluateExpr(args[4], 3),
+          codeExprs: { x: args[0], y: args[1], w: args[2], h: args[3], r: args[4], lineWidth: style.lineWidthExpr, opacity: style.opacityExpr },
+        }),
+        nextIndex: i,
+      };
+    }
+  }
+
+  if (commands.length === 1 && commands[0].cmd === 'arc') {
+    const args = commands[0].args;
+    if (args.length >= 5) {
+      return {
+        shape: makeImportedShape('circle', {
+          ...base,
+          x: evaluateExpr(args[0]),
+          y: evaluateExpr(args[1]),
+          r: evaluateExpr(args[2]),
+          codeExprs: { x: args[0], y: args[1], r: args[2], lineWidth: style.lineWidthExpr, opacity: style.opacityExpr },
+        }),
+        nextIndex: i,
+      };
+    }
+  }
+
+  if (commands.length === 1 && commands[0].cmd === 'ellipse') {
+    const args = commands[0].args;
+    if (args.length >= 7) {
+      return {
+        shape: makeImportedShape('ellipse', {
+          ...base,
+          x: evaluateExpr(args[0]),
+          y: evaluateExpr(args[1]),
+          w: evaluateExpr(args[2]) * 2,
+          h: evaluateExpr(args[3]) * 2,
+          codeExprs: { x: args[0], y: args[1], rx: args[2], ry: args[3], lineWidth: style.lineWidthExpr, opacity: style.opacityExpr },
+        }),
+        nextIndex: i,
+      };
+    }
+  }
+
+  if (commands[0].cmd === 'moveTo' && commands[1]?.cmd === 'lineTo' && commands.length === 2) {
+    return {
+      shape: makeImportedShape('line', {
+        ...base,
+        x: evaluateExpr(commands[0].args[0]),
+        y: evaluateExpr(commands[0].args[1]),
+        x2: evaluateExpr(commands[1].args[0]),
+        y2: evaluateExpr(commands[1].args[1]),
+        fillEnabled: false,
+        codeExprs: {
+          x: commands[0].args[0], y: commands[0].args[1],
+          x2: commands[1].args[0], y2: commands[1].args[1],
+          lineWidth: style.lineWidthExpr, opacity: style.opacityExpr
+        },
+      }),
+      nextIndex: i,
+    };
+  }
+
+  if (commands[0].cmd === 'moveTo' && commands.slice(1).every(c => c.cmd === 'lineTo' || c.cmd === 'closePath')) {
+    const pointCmds = commands.filter(c => c.cmd !== 'closePath');
+    const points = pointCmds.map(c => [evaluateExpr(c.args[0]), evaluateExpr(c.args[1])]);
+    const pointExprs = pointCmds.map(c => [c.args[0], c.args[1]]);
+    return {
+      shape: makeImportedShape('polygon', {
+        ...base,
+        x: points[0][0],
+        y: points[0][1],
+        points,
+        codeExprs: { points: pointExprs, lineWidth: style.lineWidthExpr, opacity: style.opacityExpr },
+      }),
+      nextIndex: i,
+    };
+  }
+
+  return null;
+}
+
+function makeImportedShape(type, shape) {
+  return {
+    type,
+    visible: true,
+    name: shape.name || `${type}${++shapeCounter}`,
+    ...shape,
+  };
+}
+
+function splitArgs(source) {
+  const args = [];
+  let depth = 0;
+  let quote = '';
+  let current = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      current += ch;
+      if (ch === '\\') { current += source[++i] || ''; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === '\'' || ch === '`') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    if (ch === ')' || ch === ']' || ch === '}') depth--;
+    if (ch === ',' && depth === 0) {
+      args.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) args.push(current.trim());
+  return args;
+}
+
+function evaluateExpr(expr, fallback = 0) {
+  try {
+    const scope = {
+      Math,
+      sideView: 0.28,
+      angle: Math.PI,
+      blink: false,
+      flash: false,
+      hasMissile: true,
+      ready: true,
+      x: 0,
+      y: 0,
+    };
+    const fn = new Function(...Object.keys(scope), `return (${expr});`);
+    const value = fn(...Object.values(scope));
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function previewStyle(expr, fallback) {
+  if (!expr) return fallback;
+  const m = expr.trim().match(/^(['"`])(.*)\1$/);
+  return m ? m[2] : fallback;
+}
+
+function emitShapeValue(shape, key, value) {
+  const expr = shape.codeExprs?.[key];
+  if (!expr) return String(r(value));
+  const original = evaluateExpr(expr, NaN);
+  return Number.isFinite(original) && Math.abs(original - value) < 0.001 ? expr : String(r(value));
+}
+
+function emitStyleExpr(shape, kind) {
+  const codeKey = kind === 'fill' ? 'fillCode' : 'strokeCode';
+  const raw = shape[codeKey];
+  const color = kind === 'fill' ? shape.fill : shape.stroke;
+  if (raw && previewStyle(raw, null) === color) return raw;
+  return `'${color}'`;
+}
+
+function emitEllipseRadius(shape, key, value) {
+  const expr = shape.codeExprs?.[key];
+  if (!expr) return String(r(value));
+  const original = evaluateExpr(expr, NaN);
+  return Number.isFinite(original) && Math.abs(original - value) < 0.001 ? expr : String(r(value));
+}
+
+function emitPointValue(shape, pointIndex, coordIndex) {
+  const expr = shape.codeExprs?.points?.[pointIndex]?.[coordIndex];
+  const value = shape.points[pointIndex][coordIndex];
+  if (!expr) return String(r(value));
+  const original = evaluateExpr(expr, NaN);
+  return Number.isFinite(original) && Math.abs(original - value) < 0.001 ? expr : String(r(value));
+}
+
+function trimBlankEdgesRaw(lines) {
+  let start = 0;
+  let end = lines.length;
+  while (start < end && !lines[start].trim()) start++;
+  while (end > start && !lines[end - 1].trim()) end--;
+  return lines.slice(start, end);
+}
+
+function dedentLines(lines) {
+  const indents = lines
+    .filter(line => line.trim())
+    .map(line => (line.match(/^\s*/) || [''])[0].length);
+  const minIndent = indents.length ? Math.min(...indents) : 0;
+  return lines.map(line => line.slice(Math.min(minIndent, line.length)));
+}
+
+function exportCurrentShapesToSVG() {
+  const visibleShapes = state.shapes.filter(s => s.visible);
+  if (!visibleShapes.length) {
+    status('Nenhuma forma visível para exportar em SVG. Importe uma função para o modo visual antes.');
+    return;
+  }
+
+  const svg = buildSVGDocument(visibleShapes);
+  const nameBase = (state.currentFile || 'asset').replace(/\.js$/i, '');
+  const part = state.visualFunction ? `-${state.visualFunction}` : '';
+  const filename = `${nameBase}${part}.svg`;
+  saveTextFile(filename, svg, 'image/svg+xml;charset=utf-8')
+    .then(mode => {
+      if (mode === 'picker') status(`SVG salvo com seletor nativo: ${filename}`);
+      else status(`SVG exportado: ${filename} (verifique a pasta Downloads do navegador)`);
+    })
+    .catch(err => status('Erro ao exportar SVG: ' + err.message));
+}
+
+function buildSVGDocument(shapes) {
+  const boxes = shapes.map(getBBox).filter(Boolean);
+  const minX = Math.min(...boxes.map(b => b.x));
+  const minY = Math.min(...boxes.map(b => b.y));
+  const maxX = Math.max(...boxes.map(b => b.x + b.w));
+  const maxY = Math.max(...boxes.map(b => b.y + b.h));
+  const pad = 8;
+  const viewX = r(minX - pad);
+  const viewY = r(minY - pad);
+  const viewW = r(Math.max(1, (maxX - minX) + pad * 2));
+  const viewH = r(Math.max(1, (maxY - minY) + pad * 2));
+  const body = shapes.map(shapeToSVG).filter(Boolean).join('\n  ');
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewX} ${viewY} ${viewW} ${viewH}" width="${Math.ceil(viewW)}" height="${Math.ceil(viewH)}">`,
+    `  ${body}`,
+    '</svg>',
+  ].join('\n');
+}
+
+function shapeToSVG(s) {
+  const fill = s.fillEnabled && s.fill ? s.fill : 'none';
+  const stroke = s.strokeEnabled && s.stroke ? s.stroke : 'none';
+  const strokeWidth = s.strokeEnabled && s.stroke ? ` stroke-width="${r(s.lineWidth || 1)}"` : '';
+  const opacity = s.opacity !== undefined && s.opacity !== 1 ? ` opacity="${r(s.opacity)}"` : '';
+  const attrs = `fill="${escapeXML(fill)}" stroke="${escapeXML(stroke)}"${strokeWidth}${opacity}`;
+
+  switch (s.type) {
+    case 'rect':
+      return `<rect x="${r(s.x)}" y="${r(s.y)}" width="${r(s.w)}" height="${r(s.h)}" ${attrs} />`;
+    case 'roundrect':
+      return `<rect x="${r(s.x)}" y="${r(s.y)}" width="${r(s.w)}" height="${r(s.h)}" rx="${r(s.r || 0)}" ry="${r(s.r || 0)}" ${attrs} />`;
+    case 'circle':
+      return `<circle cx="${r(s.x)}" cy="${r(s.y)}" r="${r(Math.abs(s.r || 0))}" ${attrs} />`;
+    case 'ellipse':
+      return `<ellipse cx="${r(s.x)}" cy="${r(s.y)}" rx="${r(Math.abs((s.w || 0) / 2))}" ry="${r(Math.abs((s.h || 0) / 2))}" ${attrs} />`;
+    case 'line':
+      return `<line x1="${r(s.x)}" y1="${r(s.y)}" x2="${r(s.x2)}" y2="${r(s.y2)}" ${attrs} />`;
+    case 'polygon':
+      if (!s.points?.length) return '';
+      return `<polygon points="${s.points.map(([x, y]) => `${r(x)},${r(y)}`).join(' ')}" ${attrs} />`;
+    default:
+      return '';
+  }
+}
+
+function escapeXML(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function saveTextFile(filename, content, mime) {
+  if (window.showSaveFilePicker) {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: filename,
+      types: [{
+        description: 'SVG',
+        accept: { 'image/svg+xml': ['.svg'] },
+      }],
+    });
+    const writable = await handle.createWritable();
+    await writable.write(new Blob([content], { type: mime }));
+    await writable.close();
+    return 'picker';
+  }
+  downloadTextFile(filename, content, mime);
+  return 'download';
+}
+
+function downloadTextFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ═══════════════════════════════════════════════════════════════
 //  FILE OPERATIONS
 // ═══════════════════════════════════════════════════════════════
@@ -886,7 +1627,10 @@ async function openFile(name) {
     const code = await res.text();
     document.getElementById('code-area').value = code;
     document.getElementById('preview-call').value = detectPreviewCall(code);
+    populateVisualFunctionList(code);
     state.currentFile = name;
+    state.visualFunction = '';
+    state.visualMeta = null;
     state.shapes = [];
     state.selected = -1;
     state.mode = 'code';
@@ -1006,7 +1750,8 @@ function setTool(tool) {
   state.polygonPoints = [];
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
   canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
-  document.getElementById('status-tool').textContent = 'Ferramenta: ' + typeName(tool);
+  const toolName = tool === 'erase' ? 'Borracha' : typeName(tool);
+  document.getElementById('status-tool').textContent = 'Ferramenta: ' + toolName;
 }
 
 function zoomSet(z) { state.zoom = Math.max(0.25, Math.min(6, z)); updateZoomLabel(); render(); }
@@ -1192,6 +1937,7 @@ function menuAction(action) {
     case 'open':      openModal('open'); break;
     case 'save':      saveFile(); break;
     case 'backup':    backupFile(); break;
+    case 'export-svg': exportCurrentShapesToSVG(); break;
     case 'backups':   switchTab('bkp'); loadBackups(); break;
     case 'viewer':
     case 'open-viewer': window.open('http://127.0.0.1:8002/asset-viewer.html', '_blank'); break;
@@ -1270,17 +2016,21 @@ document.getElementById('lw-input').addEventListener('change', e => {
 document.getElementById('cr-input').addEventListener('change', e => {
   state.cornerRadius = +e.target.value;
 });
+document.getElementById('handle-input').addEventListener('change', e => {
+  state.handleSize = +e.target.value;
+  render();
+});
 document.getElementById('opacity-slider').addEventListener('input', e => {
   state.opacity = +e.target.value;
   document.getElementById('opacity-val').textContent = Math.round(state.opacity*100)+'%';
 });
 
 document.getElementById('btn-run-visual').addEventListener('click', () => {
-  state.shapes = []; state.selected = -1;
-  document.getElementById('code-area').value = '';
-  generateCode(); updateShapesList(); setMode('visual');
+  setMode('visual');
 });
 document.getElementById('btn-run-code').addEventListener('click', () => setMode('code'));
+document.getElementById('btn-export-svg').addEventListener('click', exportCurrentShapesToSVG);
+document.getElementById('btn-import-function').addEventListener('click', importSelectedFunctionToVisual);
 
 document.getElementById('btn-run').addEventListener('click', () => {
   if (state.mode !== 'code') setMode('code');
@@ -1332,6 +2082,7 @@ document.addEventListener('keydown', e => {
     case 'e': case 'E': setTool('ellipse'); break;
     case 'l': case 'L': setTool('line'); break;
     case 'p': case 'P': setTool('polygon'); break;
+    case 'x': case 'X': setTool('erase'); break;
     case 'Delete': deleteSelectedShape(); break;
     case 'Escape': state.polygonPoints=[]; render(); break;
     case 'g': case 'G': state.gridVisible ^= 1; render(); break;

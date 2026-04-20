@@ -28,15 +28,16 @@ O projeto usa modulos ES nativos, sem framework e sem bundler.
   - Tanque comum.
   - Mira no jogador com a torre.
   - Dispara tiro de canhao mais grosso que o tiro dos soldados.
-  - Agora e uma entidade visual separada em `src/entities/DefaultTank.js`.
+  - Entidade visual em `src/entities/DefaultTank.js`.
 
-- `missileTank`
-  - Tanque com plataforma de missil no topo.
+- `missileLauncher` (era missileTank — renomeado)
+  - Caminhao lançador de misseis com plataforma giratoria.
   - Dispara misseis teleguiados simples.
   - O missil pode inicialmente ir na direcao do aviao, mas perde o alvo com facilidade.
   - Se sair da area util ou expirar, explode sozinho.
-  - Nao usa boca de canhao.
-  - Agora e uma entidade visual separada em `src/entities/MissileTank.js`.
+  - Entidade visual em `src/entities/MissileLauncher.js`.
+  - Visual de caminhao militar visto de cima: cabine, chassi, 3 eixos com rodas retangulares.
+  - Missil sempre visivel: colorido quando pronto, acinzentado ao recarregar.
 
 ## Pickups e itens de mapa
 
@@ -94,11 +95,14 @@ Atualmente, quase todos os assets do jogo sao desenhados por codigo.
 
 Assets de gameplay:
 
-- Soldado
-- Tanque comum
-- Tanque com missil
-- Health pack
-- Caixa de armamento
+- Soldado (`src/entities/Soldier.js`)
+- Tanque comum (`src/entities/DefaultTank.js`)
+- Caminhao lancador de misseis (`src/entities/MissileLauncher.js`)
+- Health pack (`src/entities/HealthPack.js`)
+- Caixa de armamento (`src/entities/ArmamentPack.js`)
+- Bala / Missil (`src/entities/Bullet.js`)
+- Explosao (`src/entities/Explosion.js`)
+- Aviao do jogador (`src/entities/Plane.js`)
 
 Arquivo de imagem real no projeto:
 
@@ -108,67 +112,114 @@ Arquivo de audio real no projeto:
 
 - `public/sounds/intro-war-horn-and-drums.mp3`
 
+## Ferramentas de desenvolvimento
+
+- **Asset Viewer**: `tools/asset-viewer.html`
+  - Servido via `python -m http.server 8001 --bind 127.0.0.1`
+  - Acessar em `http://127.0.0.1:8001/tools/asset-viewer.html`
+  - Mostra todos os assets renderizados em cards com variacoes
+
+- **Asset Editor**: `tools/asset-editor.html` + `tools/editor.py`
+  - Rodar com: `python tools/editor.py`
+  - Acessar em `http://127.0.0.1:8002`
+  - Editor visual com preview ao vivo, salvar, backup, restore
+  - Modo codigo: edita JS direto e ve o resultado no canvas
+  - Modo visual: ferramentas de desenho que geram codigo automaticamente
+  - Importa funcoes de desenho do JS para o modo visual
+  - Reescreve o corpo da funcao editada no arquivo JS
+  - Exporta formas visuais para SVG
+  - Tem borracha, handles de resize e edicao de vertices
+
+## Marco atual
+
+- Repo: `git@github.com:LuKe-Software/Desert-Strike.git`
+- Branch: `main`
+
 ## Atualizacoes recentes
 
-### Estrutura e correcoes
+### Sessao 2026-04-19 (continuacao - asset editor)
+
+- Corrigido o asset-editor que nao renderizava nada ao abrir arquivos:
+  - API retornava 404 quando o nome nao tinha `.js`; agora `openFile` adiciona o sufixo e valida `res.ok`.
+  - Substituida modal de abrir (datalist confusa) por **lista clicavel** dos arquivos.
+  - `runCodeOnCanvas` agora remove `export` do codigo antes de executar (era erro de sintaxe).
+  - Adicionada chamada de preview auto-detectada (ex: `drawMissileLauncher(ctx, 0, 0, Math.PI, false, true)`) com defaults inteligentes por nome de parametro.
+  - Adicionado campo "Chamada:" no toolbar do canvas para editar a invocacao.
+- editor.py agora serve `asset-viewer.html` na porta 8002 tambem.
+- editor.py: trocado `→` por `->` no print (terminal Windows nao suporta unicode).
+
+### Sessao 2026-04-19 (continuacao - fluxo visual/SVG)
+
+- Adicionado seletor de funcao visual no editor.
+- Adicionada importacao de funcoes do JS para o modo visual.
+- O modo visual agora pode reescrever o corpo da funcao editada no arquivo JS.
+- Adicionada exportacao `Converter para SVG`:
+  - via menu `Arquivo`
+  - via botao `SVG` no toolbar do canvas
+  - com seletor nativo de salvar quando o navegador suportar
+- Adicionada ferramenta `borracha` para apagar formas.
+- Adicionados handles de resize nas formas selecionadas.
+- Adicionada edicao de vertices para `line` e `polygon`.
+- Adicionado controle de tamanho dos pontos/handles no toolbar.
+
+### Bugs e pendencias do editor
+
+- Ainda existem bugs no `asset-editor` que precisam ser verificados em uso real.
+- O fluxo `JS -> visual -> JS` ainda precisa de validacao com assets complexos.
+- A exportacao para SVG foi adicionada, mas o fluxo completo `SVG -> voltar para JS` ainda nao esta pronto.
+- A borracha atual apaga formas vetoriais inteiras; ainda nao existe borracha em nivel de pixel.
+- Algumas funcoes de desenho mais complexas podem nao importar perfeitamente para o modo visual.
+- O editor ainda precisa de mais testes praticos com `MissileLauncher.js` e outros assets reais.
+
+### Sessao 2026-04-19
+
+- Renomeado `missileTank` -> `missileLauncher` em todo o projeto.
+- Removidos arquivos mortos: `MissileTank.js` e `Tank.js`.
+- Criado `MissileLauncher.js`: visual de caminhao militar com missil visto de cima.
+  - Rodas retangulares (perspectiva top-down correta).
+  - Missil sempre visivel; apenas muda de cor ao recarregar.
+- Adicionado HUD de arma: nome da arma atual + barras de nivel com animacao flash ao mudar.
+- Corrigidos corações de vida (CSS clipping resolvido).
+- Adicionado `tools/asset-viewer.html`: vizualizador de todos os assets.
+- Adicionado `tools/asset-editor.html` + `tools/editor.py`: editor visual completo de assets.
+- Adicionado `status.md` e `server.py` ao `.gitignore`.
+
+### Sessao anterior
 
 - Corrigido o posicionamento inicial dos inimigos.
 - Corrigido movimento dependente de FPS no scroll e no deslocamento do jogador.
 - Corrigido problema de joystick touch que podia ficar preso em mobile.
-
-### Voo e controle
-
 - Aumentada a velocidade minima ao frear.
 - Ajustado o mapeamento da velocidade para a posicao vertical do aviao.
-
-### Combate
-
-- Adicionado o inimigo `missileTank`.
+- Adicionado o inimigo `missileTank` (agora `missileLauncher`).
 - Adicionado o missil teleguiado com comportamento propositalmente limitado.
 - Ajustado o disparo de soldados e tanques comuns para ficar mais perceptivel.
 - A bala do canhao do tanque ficou visualmente mais grossa que a bala do soldado.
 - Adicionado sistema de niveis de arma para o aviao.
 - Adicionado downgrade de armamento quando o aviao recebe dano.
 - Adicionado missil pesado em area e missil teleguiado do jogador.
-
-### Pickups
-
-- Adicionado `healthPack` que cura o jogador.
-- Adicionado bloqueio de coleta do `healthPack` quando o HP ja esta em `100`.
-- Adicionado `armamentPack` que sobe o nivel da arma.
-- Permite destruir pickups com tiros, especialmente o `healthPack`.
-
-### Visual
-
-- Melhorado o visual do soldado para leitura mais clara de postura de combate.
-- Separado o tanque comum e o tanque com missil em entidades e arquivos diferentes.
-- Melhorado o comportamento visual do tanque para que o casco fique fixo e a torre gire separadamente.
-- Adicionado visual do missil com corpo, ponta e rastro.
-- Melhorado o aparecimento de inimigos e objetos para dar sensacao de voo por zonas.
-
-### Audio
-
-- Adicionada musica de abertura.
-- Adicionado botao de mute na interface.
-- O jogo agora abre com som ligado por padrao.
+- Adicionado `healthPack` e `armamentPack`.
+- Adicionada musica de abertura e botao de mute.
 
 ## Como rodar
 
-Comando validado neste ambiente:
-
-```powershell
+Jogo:
+```
 python -m http.server 8001 --bind 127.0.0.1
 ```
+Abrir: `http://127.0.0.1:8001`
 
-Abrir no navegador:
-
-```text
-http://127.0.0.1:8001
+Editor de assets:
 ```
+python tools/editor.py
+```
+Abrir: `http://127.0.0.1:8002`
 
 ## Proximos passos sugeridos
 
-- Refinar ainda mais os visuais de `DefaultTank` e `MissileTank`.
+- Continuar refinando o visual do `MissileLauncher` (cabine, proporcoes do chassi).
 - Balancear spawn, pickups e progressao dos niveis de arma.
 - Melhorar feedback visual de impacto, destruicao e coleta.
-- Criar documentacao separada para roadmap e backlog.
+- Testar o asset editor na pratica e iterar no fluxo de edicao.
+- Corrigir bugs conhecidos do editor e estabilizar a edicao visual.
+- Implementar o caminho `SVG -> importar -> voltar para JS`.
