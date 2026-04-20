@@ -158,3 +158,38 @@ export function drawSoldier(ctx, x, y, dir, legPhase, blink) {
 
   ctx.restore();
 }
+
+export function drawPixelSoldier(ctx, spriteA, spriteB, x, y, dir, legPhase, blink) {
+  if (blink) return false;
+
+  const baseSprite = spriteA && spriteA.complete && spriteA.naturalWidth ? spriteA : null;
+  if (!baseSprite) {
+    drawSoldier(ctx, x, y, dir, legPhase, blink);
+    return false;
+  }
+
+  const altSprite = spriteB && spriteB.complete && spriteB.naturalWidth ? spriteB : baseSprite;
+  const frame = Math.floor((legPhase % (Math.PI * 2)) / (Math.PI / 2)) % 2 === 0 ? baseSprite : altSprite;
+  const bob = Math.sin(legPhase * 2) * 0.8;
+  const lean = dir < 0 ? 0.04 : -0.04;
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+  if (dir < 0) ctx.scale(-1, 1);
+  ctx.rotate(lean);
+
+  ctx.save();
+  ctx.translate(2, 11);
+  ctx.scale(1, 0.26);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12, 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(frame, -20, -24, 40, 40);
+
+  ctx.restore();
+  return true;
+}

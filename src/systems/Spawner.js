@@ -9,9 +9,9 @@
  */
 
 import {
-  W, MAX_ENEMIES, MAX_TANKS, MAX_MISSILE_LAUNCHERS, MAX_SOLDIERS,
+  W, MAX_ENEMIES, MAX_TANKS, MAX_TWIN_TANKS, MAX_SOLDIERS,
   SPAWN_DIST, SPAWN_DIST_VARIANCE, SPAWN_INTERVAL_MIN, SPAWN_INTERVAL_MAX,
-  TANK_HP, MISSILE_LAUNCHER_HP, SOLDIER_HP
+  TANK_HP, TWIN_TANK_HP, SOLDIER_HP
 } from '../config.js';
 
 /**
@@ -23,7 +23,7 @@ export function trySpawn(state) {
   if (now - state.lastSpawn < state.spawnInterval) return;
 
   const tanks = state.enemies.filter(e => e.type === 'tank').length;
-  const missileLaunchers = state.enemies.filter(e => e.type === 'missileLauncher').length;
+  const twinTanks = state.enemies.filter(e => e.type === 'twinTank').length;
   const soldiers = state.enemies.filter(e => e.type === 'soldier').length;
 
   if (state.enemies.length >= MAX_ENEMIES) return;
@@ -36,8 +36,8 @@ export function trySpawn(state) {
   if (tanks < MAX_TANKS) {
     for (let i = 0; i < 30; i++) candidates.push('tank');
   }
-  if (missileLaunchers < MAX_MISSILE_LAUNCHERS) {
-    for (let i = 0; i < 15; i++) candidates.push('missileLauncher');
+  if (twinTanks < MAX_TWIN_TANKS) {
+    for (let i = 0; i < 15; i++) candidates.push('twinTank');
   }
 
   if (candidates.length === 0) {
@@ -52,8 +52,8 @@ export function trySpawn(state) {
 
   if (type === 'tank') {
     state.enemies.push(createTank(wx, wy));
-  } else if (type === 'missileLauncher') {
-    state.enemies.push(createMissileLauncher(wx, wy));
+  } else if (type === 'twinTank') {
+    state.enemies.push(createTwinTank(wx, wy));
   } else {
     state.enemies.push(createSoldier(wx, wy));
   }
@@ -79,18 +79,16 @@ export function createTank(wx, wy) {
   };
 }
 
-/** Cria um novo tanque lançador de míssil */
-export function createMissileLauncher(wx, wy) {
+/** Cria um novo tanque de dois canhoes (twinTank) */
+export function createTwinTank(wx, wy) {
   return {
-    type: 'missileLauncher',
+    type: 'twinTank',
     wx, wy,
-    hp: MISSILE_LAUNCHER_HP,
+    hp: TWIN_TANK_HP,
     angle: Math.PI,
     vx: 0, vy: 0,
     moveT: 80 + Math.random() * 80,
-    shootT: 45 + Math.random() * 35,
-    reloadT: 0,
-    hasMissile: true,
+    shootT: 55 + Math.random() * 40,
     blinkT: 0,
     dir: 1,
     legPhase: 0

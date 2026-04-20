@@ -15,7 +15,7 @@ import {
   SCROLL_MIN, SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
   HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
-  SCORE_TANK, SCORE_MISSILE_LAUNCHER, SCORE_SOLDIER, WAVE_KILLS,
+  SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, WAVE_KILLS,
   DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE
 } from '../config.js';
 
@@ -24,14 +24,12 @@ import { playShot, playBoom, playIntroMusic, stopIntroMusic } from './Audio.js';
 
 import { drawTerrain } from '../systems/Terrain.js';
 import { drawStaticObjects } from '../systems/StaticObjects.js';
-import { trySpawn, createTank, createMissileLauncher, createSoldier } from '../systems/Spawner.js';
+import { trySpawn, createTank, createTwinTank, createSoldier } from '../systems/Spawner.js';
 
 import { drawHealthPack } from '../entities/HealthPack.js';
 import { drawArmamentPack } from '../entities/ArmamentPack.js';
 import { drawPlane } from '../entities/Plane.js';
-import { drawSoldier } from '../entities/Soldier.js';
-import { drawDefaultTank } from '../entities/DefaultTank.js';
-import { drawMissileLauncher } from '../entities/MissileLauncher.js';
+import { drawSoldier, drawPixelSoldier } from '../entities/Soldier.js';
 import { drawBullet } from '../entities/Bullet.js';
 import {
   createExplosion, updateExplosion, drawExplosion
@@ -49,6 +47,39 @@ import {
   drawIntro, setBtnHover, isInsideStartBtn
 } from '../ui/IntroScreen.js';
 
+const ENTITY_SPRITE_CONFIG = {
+  soldier: {
+    url: `${new URL('../entities/pixel-art/soldier-walk-a.png', import.meta.url).href}?v=20260420-soldier-walk-a-3`,
+    altUrl: `${new URL('../entities/pixel-art/soldier-walk-b.png', import.meta.url).href}?v=20260420-soldier-walk-b`,
+    width: 42,
+    height: 42
+  },
+  tank: {
+    url: `${new URL('../entities/pixel-art/default-tank.png', import.meta.url).href}?v=20260420-tank-original`,
+    baseUrl: `${new URL('../entities/pixel-art/tank1_base_prepped.png', import.meta.url).href}?v=20260420-tank1-base-clean`,
+    turretUrl: `${new URL('../entities/pixel-art/tank1_turret_prepped.png', import.meta.url).href}?v=20260420-tank1-turret-clean`,
+    width: 92,
+    height: 92
+  },
+  twinTank: {
+    url: `${new URL('../entities/pixel-art/tank2_base_prepped.png', import.meta.url).href}?v=20260420-tank2-base`,
+    baseUrl: `${new URL('../entities/pixel-art/tank2_base_prepped.png', import.meta.url).href}?v=20260420-tank2-base`,
+    turretUrl: `${new URL('../entities/pixel-art/tank2_turret_prepped.png', import.meta.url).href}?v=20260420-tank2-turret`,
+    width: 96,
+    height: 96
+  },
+  healthPack: {
+    url: new URL('../entities/pixel-art/health-pack.png', import.meta.url).href,
+    width: 44,
+    height: 44
+  },
+  armamentPack: {
+    url: new URL('../entities/pixel-art/armament-pack.png', import.meta.url).href,
+    width: 44,
+    height: 44
+  }
+};
+
 export class Game {
   constructor(canvas) {
     this.canvas = canvas;
@@ -62,6 +93,7 @@ export class Game {
     this.loop = this.loop.bind(this);
 
     this._setupModalCallbacks();
+    this._loadEntitySprites();
     playIntroMusic();
   }
 
@@ -119,7 +151,7 @@ export class Game {
       this.state.enemies.push(createSoldier(160 + i * 280, this.state.player.wy - 280));
     }
     this.state.enemies.push(createTank(350, this.state.player.wy - 480));
-    this.state.enemies.push(createMissileLauncher(540, this.state.player.wy - 620));
+    this.state.enemies.push(createTwinTank(540, this.state.player.wy - 620));
 
     updateLivesUI(this.state.lives);
     this.canvas.focus();
@@ -176,6 +208,125 @@ export class Game {
   /** Retorna o estado atual (usado pelos handlers de input) */
   getGameState() {
     return this.gameState;
+  }
+
+  _loadEntitySprites() {
+    this.entitySprites = {};
+    for (const [key, cfg] of Object.entries(ENTITY_SPRITE_CONFIG)) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = cfg.url;
+      const entry = { img, ...cfg };
+      if (cfg.altUrl) {
+        const altImg = new Image();
+        altImg.decoding = 'async';
+        altImg.src = cfg.altUrl;
+        entry.altImg = altImg;
+      }
+      if (cfg.baseUrl) {
+        const baseImg = new Image();
+        baseImg.decoding = 'async';
+        baseImg.src = cfg.baseUrl;
+        entry.baseImg = baseImg;
+      }
+      if (cfg.turretUrl) {
+        const turretImg = new Image();
+        turretImg.decoding = 'async';
+        turretImg.src = cfg.turretUrl;
+        entry.turretImg = turretImg;
+      }
+      this.entitySprites[key] = entry;
+    }
+  }
+
+  _getEntitySprite(key) {
+    const sprite = this.entitySprites?.[key];
+    if (!sprite) return null;
+    if (!sprite.img.complete || !sprite.img.naturalWidth) return null;
+    return sprite;
+  }
+
+  _drawEntitySprite(key, x, y, opts = {}) {
+    const sprite = this._getEntitySprite(key);
+    if (!sprite) return false;
+
+    const {
+      width = sprite.width,
+      height = sprite.height,
+      rotation = 0,
+      yOffset = 0
+    } = opts;
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(x, y + yOffset);
+    if (rotation) ctx.rotate(rotation);
+    ctx.drawImage(sprite.img, -width / 2, -height / 2, width, height);
+    ctx.restore();
+    return true;
+  }
+
+  _drawTankComposite(x, y, angle) {
+    const sprite = this.entitySprites?.tank;
+    if (!sprite?.baseImg?.complete || !sprite.baseImg.naturalWidth) {
+      return this._drawEntitySprite('tank', x, y - 2);
+    }
+    if (!sprite?.turretImg?.complete || !sprite.turretImg.naturalWidth) {
+      return this._drawEntitySprite('tank', x, y - 2);
+    }
+
+    const ctx = this.ctx;
+    const drawSize = 122;
+    const scale = drawSize / 256;
+    const pivotX = 128 * scale;
+    const pivotY = 96 * scale;
+    const pivotScreenX = x;
+    const pivotScreenY = y - 6;
+    const drawX = pivotScreenX - pivotX;
+    const drawY = pivotScreenY - pivotY;
+
+    // e.angle convencao: 0 = aviao ao norte (cima da tela), cresce CW.
+    // A imagem da torre tem o canhao apontando pro SUL na pose default,
+    // entao somamos PI pra alinhar (canhao aponta onde e.angle manda).
+    const turretAngle = angle + Math.PI;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite.baseImg, drawX, drawY, drawSize, drawSize);
+    ctx.translate(pivotScreenX, pivotScreenY);
+    ctx.rotate(turretAngle);
+    ctx.drawImage(sprite.turretImg, -pivotX, -pivotY, drawSize, drawSize);
+    ctx.restore();
+    return true;
+  }
+
+  _drawTwinTankComposite(x, y, angle) {
+    const sprite = this.entitySprites?.twinTank;
+    if (!sprite?.baseImg?.complete || !sprite.baseImg.naturalWidth) return false;
+    if (!sprite?.turretImg?.complete || !sprite.turretImg.naturalWidth) return false;
+
+    const ctx = this.ctx;
+    const drawSize = 128;
+    const scale = drawSize / 256;
+    const pivotX = 128 * scale;
+    const pivotY = 100 * scale;
+    const pivotScreenX = x;
+    const pivotScreenY = y - 4;
+    const drawX = pivotScreenX - pivotX;
+    const drawY = pivotScreenY - pivotY;
+
+    // Torre do tank2 tem os canhoes apontando pro SUL na pose default → + PI
+    const turretAngle = angle + Math.PI;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite.baseImg, drawX, drawY, drawSize, drawSize);
+    ctx.translate(pivotScreenX, pivotScreenY);
+    ctx.rotate(turretAngle);
+    ctx.drawImage(sprite.turretImg, -pivotX, -pivotY, drawSize, drawSize);
+    ctx.restore();
+    return true;
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -407,8 +558,8 @@ export class Game {
 
       if (e.type === 'soldier') {
         this._updateSoldier(e, ex, ey, dist, dt, s);
-      } else if (e.type === 'missileLauncher') {
-        this._updateMissileLauncher(e, ex, ey, dist, dt, s);
+      } else if (e.type === 'twinTank') {
+        this._updateTwinTank(e, ex, ey, dist, dt, s);
       } else {
         this._updateTank(e, ex, ey, dist, dt, s);
       }
@@ -490,16 +641,12 @@ export class Game {
     }
   }
 
-  _updateMissileLauncher(e, ex, ey, dist, dt, s) {
+  _updateTwinTank(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
-    if (e.reloadT > 0) {
-      e.reloadT -= dt;
-      if (e.reloadT <= 0) e.hasMissile = true;
-    }
 
     if (e.moveT <= 0) {
-      e.moveT = 90 + Math.random() * 70;
-      const sp = dist < 340 ? 0.38 : 0.2;
+      e.moveT = 85 + Math.random() * 70;
+      const sp = dist < 320 ? 0.4 : 0.22;
       e.vx = Math.sin(e.angle) * sp;
       e.vy = -Math.cos(e.angle) * sp;
     }
@@ -507,27 +654,36 @@ export class Game {
     e.wy += e.vy * dt;
     e.wx = Math.max(24, Math.min(W - 24, e.wx));
 
-    const verticalAhead = e.wy < s.player.wy - 30;
-    const launchWindow = dist < 520 && verticalAhead;
-
-    if (e.hasMissile && e.shootT <= 0 && launchWindow) {
-      e.shootT = 150 + Math.random() * 50;
-      e.hasMissile = false;
-      e.reloadT = 170 + Math.random() * 50;
-      s.bullets.push({
-        wx: e.wx,
-        wy: e.wy - 22,
-        vx: Math.sin(e.angle) * 3.1,
-        vy: -Math.cos(e.angle) * 3.1,
-        angle: e.angle,
-        speed: 3.1,
-        turnRate: 0.022,
-        seekerT: 50,
-        wobble: (Math.random() * 2 - 1) * 0.018,
-        life: 180,
-        own: 'e',
-        missile: true
-      });
+    if (e.shootT <= 0 && dist < 420) {
+      e.shootT = 95 + Math.random() * 45;
+      // Dois tiros, um de cada canhao. Offsets do meta (tank2_parts_meta.txt):
+      // cannon_left=(-11, 105), cannon_right=(10, 105) relativos ao pivo (128,100)
+      // em imagem 256x256; escalamos p/ drawSize=128 (scale=0.5).
+      const drawSize = 128;
+      const scale = drawSize / 256;
+      // Rotacao da torre = angle + PI (mesma convencao do draw).
+      const ta = e.angle + Math.PI;
+      const cos = Math.cos(ta);
+      const sin = Math.sin(ta);
+      const cannons = [
+        { ox: -11 * scale, oy: 105 * scale },
+        { ox: 10 * scale, oy: 105 * scale }
+      ];
+      for (const c of cannons) {
+        // Rotaciona o offset local pelo angulo da torre (cannon aponta p/ sul no default,
+        // entao a ponta no mundo e o offset rotacionado somado ao centro do tanque).
+        const rx = c.ox * cos - c.oy * sin;
+        const ry = c.ox * sin + c.oy * cos;
+        s.bullets.push({
+          wx: e.wx + rx,
+          wy: e.wy + ry,
+          vx: Math.sin(e.angle) * 5.4,
+          vy: -Math.cos(e.angle) * 5.4,
+          life: 70,
+          own: 'e',
+          big: true
+        });
+      }
     }
   }
 
@@ -765,20 +921,36 @@ export class Game {
       const blink = e.blinkT > 0 && Math.floor(e.blinkT / 3) % 2 === 0;
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
-        if (e.type === 'tank') {
-          drawDefaultTank(ctx, sx, sy, e.angle, blink);
-        } else if (e.type === 'missileLauncher') {
-          drawMissileLauncher(ctx, sx, sy, e.angle, blink, e.hasMissile);
-        }
-      else drawSoldier(ctx, sx, sy, e.dir, e.legPhase, blink);
+      if (blink) {
+        ctx.restore();
+        continue;
+      }
+      if (e.type === 'tank') {
+        this._drawTankComposite(sx, sy, e.angle);
+      } else if (e.type === 'twinTank') {
+        this._drawTwinTankComposite(sx, sy, e.angle);
+      } else if (!drawPixelSoldier(
+        ctx,
+        this._getEntitySprite('soldier')?.img,
+        this._getEntitySprite('soldier')?.altImg,
+        sx,
+        sy,
+        e.dir,
+        e.legPhase,
+        blink
+      )) {
+        drawSoldier(ctx, sx, sy, e.dir, e.legPhase, blink);
+      }
 
       // Barra de HP do tanque
-      if ((e.type === 'tank' || e.type === 'missileLauncher') && e.hp < (e.type === 'missileLauncher' ? 4 : 3)) {
-        const maxHp = e.type === 'missileLauncher' ? 4 : 3;
-        ctx.fillStyle = 'rgba(0,0,0,0.5)';
-        ctx.fillRect(sx - 17, sy - 46, 34, 5);
-        ctx.fillStyle = e.type === 'missileLauncher' ? '#7df' : '#4f4';
-        ctx.fillRect(sx - 17, sy - 46, 34 * (e.hp / maxHp), 5);
+      if (e.type === 'tank' || e.type === 'twinTank') {
+        const maxHp = e.type === 'twinTank' ? 5 : 3;
+        if (e.hp < maxHp) {
+          ctx.fillStyle = 'rgba(0,0,0,0.5)';
+          ctx.fillRect(sx - 17, sy - 46, 34, 5);
+          ctx.fillStyle = e.type === 'twinTank' ? '#fd7' : '#4f4';
+          ctx.fillRect(sx - 17, sy - 46, 34 * (e.hp / maxHp), 5);
+        }
       }
       ctx.restore();
     }
@@ -794,7 +966,9 @@ export class Game {
       if (fadeAlpha <= 0) continue;
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
-      drawHealthPack(ctx, pack.wx, sy, 1 - pack.hp / HP_PACK_HP);
+      if (pack.hp < HP_PACK_HP || !this._drawEntitySprite('healthPack', pack.wx, sy)) {
+        drawHealthPack(ctx, pack.wx, sy, 1 - pack.hp / HP_PACK_HP);
+      }
       ctx.restore();
     }
 
@@ -806,7 +980,9 @@ export class Game {
       if (fadeAlpha <= 0) continue;
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
-      drawArmamentPack(ctx, pack.wx, sy);
+      if (!this._drawEntitySprite('armamentPack', pack.wx, sy)) {
+        drawArmamentPack(ctx, pack.wx, sy);
+      }
       ctx.restore();
     }
 
@@ -847,7 +1023,7 @@ export class Game {
   }
 
   _getEnemyScore(enemy) {
-    if (enemy.type === 'missileLauncher') return SCORE_MISSILE_LAUNCHER;
+    if (enemy.type === 'twinTank') return SCORE_TWIN_TANK;
     if (enemy.type === 'tank') return SCORE_TANK;
     return SCORE_SOLDIER;
   }

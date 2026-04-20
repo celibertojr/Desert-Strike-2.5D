@@ -1,0 +1,7 @@
+canvas=256x256
+pivot_x=128
+pivot_y=100
+cannon_left_offset_x=-11
+cannon_left_offset_y=105
+cannon_right_offset_x=10
+cannon_right_offset_y=105
