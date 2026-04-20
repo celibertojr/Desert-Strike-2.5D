@@ -10,7 +10,7 @@ export const H = 520;
 // Limites de spawn de inimigos
 export const MAX_ENEMIES = 10;
 export const MAX_TANKS = 3;
-export const MAX_MISSILE_TANKS = 2;
+export const MAX_MISSILE_LAUNCHERS = 2;
 export const MAX_SOLDIERS = 7;
 export const SPAWN_DIST = 420;          // Distancia minima acima da camera para spawnar
 export const SPAWN_DIST_VARIANCE = 260; // Faixa extra para distribuir spawns em zonas
@@ -48,13 +48,13 @@ export const OBJECT_GRID_Y = 90;
 
 // Scoring
 export const SCORE_TANK = 200;
-export const SCORE_MISSILE_TANK = 300;
+export const SCORE_MISSILE_LAUNCHER = 300;
 export const SCORE_SOLDIER = 100;
 export const WAVE_KILLS = 5;              // Kills para subir 1 wave
 
 // HP dos inimigos
 export const TANK_HP = 3;
-export const MISSILE_TANK_HP = 4;
+export const MISSILE_LAUNCHER_HP = 4;
 export const SOLDIER_HP = 1;
 
 // Dano nas balas

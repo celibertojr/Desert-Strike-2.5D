@@ -3,6 +3,28 @@
  * Não desenha nada no canvas, só manipula DOM.
  */
 
+const WEAPON_NAMES = [
+  'METRALHADORA',
+  'ASAS DUPLAS',
+  'ASAS RÁPIDAS',
+  'MÍS. LATERAIS',
+  'MÍS. PESADO',
+  'MÍS. GUIADO'
+];
+
+let _lastWeaponLevel = -1;
+
+function _initWeaponPips(total) {
+  const container = document.getElementById('wpips');
+  if (container.children.length === total) return;
+  container.innerHTML = '';
+  for (let i = 0; i < total; i++) {
+    const pip = document.createElement('div');
+    pip.className = 'wpip';
+    container.appendChild(pip);
+  }
+}
+
 /**
  * Atualiza o display de vidas (3 corações).
  * @param {number} lives - Número atual de vidas (0..3)
@@ -32,6 +54,29 @@ export function updateHUD(state) {
   document.getElementById('kl').textContent = state.kills;
   document.getElementById('wv').textContent = state.wave;
   document.getElementById('spdtxt').textContent = Math.round(p.speed * 100);
+
+  const wl = p.weaponLevel;
+  const total = WEAPON_NAMES.length;
+  _initWeaponPips(total);
+
+  if (wl !== _lastWeaponLevel) {
+    document.getElementById('wname').textContent = WEAPON_NAMES[wl] ?? `NÍVEL ${wl}`;
+
+    const pips = document.getElementById('wpips').children;
+    for (let i = 0; i < pips.length; i++) {
+      pips[i].classList.toggle('active', i <= wl);
+    }
+
+    if (_lastWeaponLevel >= 0) {
+      const hud = document.getElementById('weapon-hud');
+      const cls = wl > _lastWeaponLevel ? 'wflash-up' : 'wflash-down';
+      hud.classList.remove('wflash-up', 'wflash-down');
+      void hud.offsetWidth; // força reflow para reiniciar animação
+      hud.classList.add(cls);
+    }
+
+    _lastWeaponLevel = wl;
+  }
 }
 
 /**
@@ -49,12 +94,15 @@ export function showRespawnMsg(lives) {
 export function showHUD() {
   document.getElementById('hud').style.display = 'flex';
   document.getElementById('hpbar').style.display = 'block';
+  document.getElementById('weapon-hud').style.display = 'block';
+  _lastWeaponLevel = -1; // força atualização completa no primeiro frame
 }
 
 /** Esconde o HUD principal */
 export function hideHUD() {
   document.getElementById('hud').style.display = 'none';
   document.getElementById('hpbar').style.display = 'none';
+  document.getElementById('weapon-hud').style.display = 'none';
 }
 
 /**

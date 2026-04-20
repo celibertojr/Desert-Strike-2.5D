@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Desert Strike — Asset Editor</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+html,body{height:100%;background:#1e1e1e;color:#ccc;font:12px/1.4 monospace;overflow:hidden}
+
+/* ── Titlebar ─────────────────────────────────────────────────────────── */
+#titlebar{background:#111;padding:4px 10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #333}
+#titlebar .logo{color:#f90;font-weight:bold;font-size:13px;letter-spacing:1px}
+#titlebar .filetag{color:#888;font-size:11px}
+#titlebar .dirty{color:#f90;display:none}
+#titlebar .dirty.on{display:inline}
+
+/* ── Menubar ─────────────────────────────────────────────────────────── */
+#menubar{background:#252525;border-bottom:1px solid #333;display:flex;position:relative;z-index:100}
+.menu-btn{padding:4px 12px;cursor:pointer;font:12px monospace;color:#ccc}
+.menu-btn:hover,.menu-btn.open{background:#3a3a3a;color:#fff}
+.dropdown{display:none;position:absolute;background:#2d2d2d;border:1px solid #444;min-width:200px;z-index:200;box-shadow:0 4px 12px #0008}
+.dropdown.show{display:block}
+.dd-item{padding:6px 16px;cursor:pointer;display:flex;justify-content:space-between;gap:20px}
+.dd-item:hover{background:#3a3f4b;color:#fff}
+.dd-item .key{color:#666;font-size:10px}
+.dd-sep{height:1px;background:#3a3a3a;margin:3px 0}
+.dd-item.disabled{color:#555;pointer-events:none}
+
+/* ── Toolbar ─────────────────────────────────────────────────────────── */
+#toolbar{background:#252525;border-bottom:1px solid #333;padding:4px 8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tool-btn{width:28px;height:28px;border:1px solid #444;background:#2a2a2a;color:#bbb;cursor:pointer;border-radius:3px;font-size:13px;display:flex;align-items:center;justify-content:center}
+.tool-btn:hover{background:#3a3a3a;color:#fff}
+.tool-btn.active{background:#f90;color:#000;border-color:#f90}
+.sep{width:1px;height:24px;background:#444;margin:0 2px}
+.prop-label{color:#888;font-size:10px}
+.color-btn{width:22px;height:22px;border-radius:3px;border:2px solid #555;cursor:pointer;position:relative}
+.color-btn.none{background:repeating-linear-gradient(45deg,#333,#333 3px,#555 3px,#555 6px)}
+.no-fill-btn{font-size:9px;padding:0 4px;height:22px;border:1px solid #555;background:#2a2a2a;color:#aaa;cursor:pointer;border-radius:2px}
+input[type=range]{width:60px;accent-color:#f90}
+input[type=number]{width:44px;background:#2a2a2a;border:1px solid #444;color:#ccc;padding:2px 4px;border-radius:2px;font:11px monospace}
+input[type=color]{width:0;height:0;opacity:0;position:absolute}
+
+/* ── Workspace ───────────────────────────────────────────────────────── */
+#workspace{display:flex;flex:1;overflow:hidden;height:calc(100vh - 118px)}
+
+/* ── Left: Shapes panel ──────────────────────────────────────────────── */
+#shapes-panel{width:180px;min-width:140px;border-right:1px solid #333;display:flex;flex-direction:column;overflow:hidden}
+#shapes-panel .panel-header{background:#252525;padding:6px 8px;font-size:10px;color:#888;border-bottom:1px solid #333;display:flex;justify-content:space-between;align-items:center}
+#shapes-panel .panel-header button{background:none;border:none;color:#f90;cursor:pointer;font-size:14px;padding:0 2px}
+#shapes-list{flex:1;overflow-y:auto;padding:4px}
+.shape-item{padding:4px 6px;border-radius:3px;cursor:pointer;display:flex;align-items:center;gap:5px;margin-bottom:2px;border:1px solid transparent;font-size:11px}
+.shape-item:hover{background:#2a2a2a}
+.shape-item.selected{background:#2a3a4a;border-color:#4a6a8a}
+.shape-item .vis{cursor:pointer;opacity:0.6;font-size:11px}
+.shape-item .vis:hover{opacity:1}
+.shape-item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shape-item .del{opacity:0;color:#f44;font-size:11px;cursor:pointer}
+.shape-item:hover .del{opacity:1}
+#shapes-list:empty::after{content:"Nenhuma forma.\nUse as ferramentas\npara desenhar.";color:#555;font-size:10px;white-space:pre;padding:12px 8px;display:block;text-align:center}
+
+/* ── Center: Canvas ──────────────────────────────────────────────────── */
+#canvas-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;background:#181818}
+#canvas-toolbar{background:#222;border-bottom:1px solid #333;padding:3px 8px;display:flex;align-items:center;gap:8px;font-size:10px;color:#888}
+#canvas-toolbar button{background:#2a2a2a;border:1px solid #444;color:#bbb;padding:1px 6px;cursor:pointer;border-radius:2px;font:10px monospace}
+#canvas-toolbar button:hover{background:#3a3a3a;color:#fff}
+#canvas-toolbar button.active{background:#f90;color:#000;border-color:#f90}
+#canvas-container{flex:1;overflow:hidden;display:flex;align-items:center;justify-content:center;position:relative}
+#canvas{cursor:crosshair;display:block}
+#coords-display{position:absolute;bottom:6px;right:8px;font:10px monospace;color:#555;pointer-events:none}
+
+/* ── Right: Code panel ───────────────────────────────────────────────── */
+#code-panel{width:340px;min-width:260px;border-left:1px solid #333;display:flex;flex-direction:column}
+#code-panel .panel-tabs{display:flex;background:#252525;border-bottom:1px solid #333}
+.tab-btn{padding:5px 12px;cursor:pointer;font:11px monospace;color:#888;border-right:1px solid #333;border-bottom:2px solid transparent}
+.tab-btn:hover{color:#ccc}
+.tab-btn.active{color:#fff;border-bottom-color:#f90;background:#1e1e1e}
+#tab-code{flex:1;display:flex;flex-direction:column;overflow:hidden}
+#code-area{flex:1;background:#1a1a1a;color:#9cdcfe;font:11px/1.6 'Courier New',monospace;border:none;resize:none;padding:10px;outline:none;tab-size:2;white-space:pre;overflow:auto}
+#code-toolbar{background:#252525;border-top:1px solid #333;padding:4px 8px;display:flex;gap:6px;align-items:center}
+#code-toolbar button{padding:3px 10px;border:1px solid #444;background:#2a2a2a;color:#bbb;cursor:pointer;border-radius:3px;font:11px monospace}
+#code-toolbar button:hover{background:#3a3a3a;color:#fff}
+#code-toolbar button.run{background:#2a4a2a;border-color:#4a7a4a;color:#7fc97a}
+#code-toolbar button.run:hover{background:#3a6a3a}
+#code-error{color:#f66;font-size:10px;padding:3px 8px;background:#2a1a1a;display:none;border-top:1px solid #4a2a2a}
+#tab-props{flex:1;display:none;overflow-y:auto;padding:10px}
+#tab-bkp{flex:1;display:none;overflow-y:auto;padding:8px}
+.prop-row{margin-bottom:10px}
+.prop-row label{display:block;color:#888;font-size:10px;margin-bottom:3px}
+.prop-row input[type=text]{width:100%;background:#2a2a2a;border:1px solid #444;color:#ccc;padding:3px 6px;border-radius:2px;font:11px monospace}
+.bkp-item{display:flex;justify-content:space-between;align-items:center;padding:5px 6px;border-radius:3px;margin-bottom:3px;background:#252525;font-size:10px}
+.bkp-item:hover{background:#2a2a2a}
+.bkp-item .bkp-name{color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.bkp-item .bkp-actions{display:flex;gap:4px}
+.bkp-item button{background:none;border:1px solid #444;color:#888;cursor:pointer;padding:1px 5px;border-radius:2px;font:10px monospace}
+.bkp-item button:hover{background:#3a3a3a;color:#fff}
+
+/* ── Statusbar ───────────────────────────────────────────────────────── */
+#statusbar{background:#007acc;color:#fff;font:10px monospace;padding:2px 10px;display:flex;gap:16px;align-items:center}
+#statusbar span{opacity:0.9}
+#status-msg{flex:1}
+
+/* ── Modal ───────────────────────────────────────────────────────────── */
+#modal-overlay{display:none;position:fixed;inset:0;background:#0008;z-index:500;align-items:center;justify-content:center}
+#modal-overlay.show{display:flex}
+#modal{background:#252525;border:1px solid #444;border-radius:6px;padding:20px;min-width:300px}
+#modal h3{color:#f90;margin-bottom:12px;font-size:13px}
+#modal input{width:100%;background:#1e1e1e;border:1px solid #555;color:#fff;padding:6px 8px;border-radius:3px;font:12px monospace;margin-bottom:12px}
+#modal .modal-btns{display:flex;gap:8px;justify-content:flex-end}
+#modal button{padding:5px 14px;border-radius:3px;cursor:pointer;font:11px monospace;border:1px solid #555}
+#modal .ok{background:#f90;color:#000;border-color:#f90}
+#modal .cancel{background:#2a2a2a;color:#ccc}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────── */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#1e1e1e}
+::-webkit-scrollbar-thumb{background:#444;border-radius:3px}
+</style>
+</head>
+<body>
+
+<!-- Titlebar -->
+<div id="titlebar">
+  <span class="logo">&#9992; DESERT STRIKE</span>
+  <span class="filetag" id="file-tag">— Asset Editor —</span>
+  <span class="dirty" id="dirty-tag">● não salvo</span>
+</div>
+
+<!-- Menubar -->
+<div id="menubar">
+  <div class="menu-btn" data-menu="arquivo">Arquivo</div>
+  <div class="menu-btn" data-menu="editar">Editar</div>
+  <div class="menu-btn" data-menu="visualizar">Visualizar</div>
+  <div class="menu-btn" data-menu="ajuda">Ajuda</div>
+
+  <div class="dropdown" id="menu-arquivo">
+    <div class="dd-item" data-action="new">Novo asset…<span class="key">Ctrl+N</span></div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="open">Abrir entidade…<span class="key">Ctrl+O</span></div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="save" id="mi-save">Salvar<span class="key">Ctrl+S</span></div>
+    <div class="dd-item" data-action="backup">Fazer backup<span class="key">Ctrl+B</span></div>
+    <div class="dd-item" data-action="backups">Gerenciar backups…</div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="viewer">Abrir Viewer ↗</div>
+  </div>
+
+  <div class="dropdown" id="menu-editar">
+    <div class="dd-item" data-action="undo">Desfazer<span class="key">Ctrl+Z</span></div>
+    <div class="dd-item" data-action="redo">Refazer<span class="key">Ctrl+Y</span></div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="del-shape">Excluir forma<span class="key">Del</span></div>
+    <div class="dd-item" data-action="clear-shapes">Limpar todas as formas</div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="copy-code">Copiar código<span class="key">Ctrl+Shift+C</span></div>
+  </div>
+
+  <div class="dropdown" id="menu-visualizar">
+    <div class="dd-item" data-action="toggle-grid">Grid ligado/desligado<span class="key">G</span></div>
+    <div class="dd-item" data-action="toggle-coords">Coordenadas<span class="key">C</span></div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="zoom-in">Zoom +<span class="key">+</span></div>
+    <div class="dd-item" data-action="zoom-out">Zoom −<span class="key">−</span></div>
+    <div class="dd-item" data-action="zoom-reset">Zoom 100%<span class="key">0</span></div>
+    <div class="dd-sep"></div>
+    <div class="dd-item" data-action="open-viewer">Abrir Viewer</div>
+  </div>
+
+  <div class="dropdown" id="menu-ajuda">
+    <div class="dd-item disabled">V — Seleção/Mover</div>
+    <div class="dd-item disabled">R — Retângulo</div>
+    <div class="dd-item disabled">U — Ret. Arredondado</div>
+    <div class="dd-item disabled">C — Círculo</div>
+    <div class="dd-item disabled">E — Elipse</div>
+    <div class="dd-item disabled">L — Linha</div>
+    <div class="dd-item disabled">P — Polígono</div>
+    <div class="dd-sep"></div>
+    <div class="dd-item disabled">Scroll — Zoom</div>
+    <div class="dd-item disabled">Alt+Drag — Mover tela</div>
+    <div class="dd-item disabled">Del — Excluir forma</div>
+  </div>
+</div>
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <button class="tool-btn active" data-tool="select" title="Seleção (V)">&#8680;</button>
+  <div class="sep"></div>
+  <button class="tool-btn" data-tool="rect"       title="Retângulo (R)">&#9632;</button>
+  <button class="tool-btn" data-tool="roundrect"  title="Ret. Arredondado (U)">&#9645;</button>
+  <button class="tool-btn" data-tool="circle"     title="Círculo (C)">&#9679;</button>
+  <button class="tool-btn" data-tool="ellipse"    title="Elipse (E)">&#11835;</button>
+  <button class="tool-btn" data-tool="line"       title="Linha (L)">&#9135;</button>
+  <button class="tool-btn" data-tool="polygon"    title="Polígono (P)">&#11039;</button>
+  <div class="sep"></div>
+  <span class="prop-label">Fill</span>
+  <div class="color-btn" id="fill-btn" title="Cor de preenchimento"></div>
+  <input type="color" id="fill-picker">
+  <button class="no-fill-btn" id="no-fill-btn" title="Sem preenchimento">∅</button>
+  <div class="sep"></div>
+  <span class="prop-label">Stroke</span>
+  <div class="color-btn" id="stroke-btn" title="Cor da borda"></div>
+  <input type="color" id="stroke-picker">
+  <button class="no-fill-btn" id="no-stroke-btn" title="Sem borda">∅</button>
+  <div class="sep"></div>
+  <span class="prop-label">W</span>
+  <input type="number" id="lw-input" value="1" min="0.5" max="20" step="0.5" title="Espessura da linha">
+  <div class="sep"></div>
+  <span class="prop-label">R</span>
+  <input type="number" id="cr-input" value="3" min="0" max="40" step="1" title="Raio dos cantos (roundRect)">
+  <div class="sep"></div>
+  <span class="prop-label">α</span>
+  <input type="range"  id="opacity-slider" min="0.05" max="1" step="0.05" value="1" title="Opacidade">
+  <span id="opacity-val" style="font-size:10px;color:#888;width:28px">100%</span>
+</div>
+
+<!-- Workspace -->
+<div id="workspace">
+
+  <!-- Shapes panel -->
+  <div id="shapes-panel">
+    <div class="panel-header">
+      FORMAS
+      <button id="btn-clear-shapes" title="Limpar tudo">&#128465;</button>
+    </div>
+    <div id="shapes-list"></div>
+  </div>
+
+  <!-- Canvas -->
+  <div id="canvas-wrap">
+    <div id="canvas-toolbar">
+      <button id="btn-run-visual" class="active">&#9654; Visual</button>
+      <button id="btn-run-code">&#9654; Código</button>
+      <span id="zoom-label">100%</span>
+      <button onclick="zoomSet(1)">&#8635; Reset</button>
+      <button onclick="centerView()">&#8982; Centralizar</button>
+    </div>
+    <div id="canvas-container">
+      <canvas id="canvas" width="520" height="520"></canvas>
+      <div id="coords-display">x=0, y=0</div>
+    </div>
+  </div>
+
+  <!-- Code panel -->
+  <div id="code-panel">
+    <div class="panel-tabs">
+      <div class="tab-btn active" data-tab="code">&#60;/&#62; Código</div>
+      <div class="tab-btn" data-tab="props">&#9965; Forma</div>
+      <div class="tab-btn" data-tab="bkp">&#128190; Backups</div>
+    </div>
+    <div id="tab-code">
+      <textarea id="code-area" spellcheck="false" placeholder="// Escreva o código de desenho aqui.
+// ctx já está disponível.
+// (0,0) = centro da entidade.
+
+ctx.fillStyle = '#4a6230';
+ctx.beginPath();
+ctx.roundRect(-12, -36, 24, 72, 3);
+ctx.fill();"></textarea>
+      <div id="code-error"></div>
+      <div id="code-toolbar">
+        <button class="run" id="btn-run">&#9654; Executar</button>
+        <button id="btn-copy-code">&#128203; Copiar</button>
+        <button id="btn-fmt">&#10022; Limpar</button>
+      </div>
+    </div>
+    <div id="tab-props">
+      <div id="props-empty" style="color:#555;font-size:11px;text-align:center;padding:20px">
+        Selecione uma forma<br>para editar propriedades.
+      </div>
+      <div id="props-form" style="display:none">
+        <div class="prop-row"><label>Nome</label><input type="text" id="p-name"></div>
+        <div class="prop-row"><label>X</label><input type="number" id="p-x" step="1"></div>
+        <div class="prop-row"><label>Y</label><input type="number" id="p-y" step="1"></div>
+        <div class="prop-row"><label>Largura / R</label><input type="number" id="p-w" step="1"></div>
+        <div class="prop-row"><label>Altura / Ry</label><input type="number" id="p-h" step="1"></div>
+        <div class="prop-row"><label>Raio canto</label><input type="number" id="p-r" step="1"></div>
+        <div class="prop-row"><label>Opacidade</label><input type="number" id="p-opacity" step="0.05" min="0.05" max="1"></div>
+        <div class="prop-row"><label>Fill</label><input type="text" id="p-fill"></div>
+        <div class="prop-row"><label>Stroke</label><input type="text" id="p-stroke"></div>
+        <div class="prop-row"><label>Espessura</label><input type="number" id="p-lw" step="0.5" min="0.5"></div>
+        <button onclick="applyProps()" style="width:100%;padding:5px;background:#f90;color:#000;border:none;cursor:pointer;border-radius:3px;font:11px monospace">Aplicar</button>
+      </div>
+    </div>
+    <div id="tab-bkp">
+      <div style="margin-bottom:8px;font-size:10px;color:#888">Backups salvos em src/entities/</div>
+      <div id="bkp-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Statusbar -->
+<div id="statusbar">
+  <span id="status-msg">Pronto.</span>
+  <span id="status-tool">Ferramenta: Seleção</span>
+  <span id="status-file">Nenhum arquivo</span>
+  <span id="status-shapes">0 formas</span>
+</div>
+
+<!-- Modal -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h3 id="modal-title">Novo asset</h3>
+    <input type="text" id="modal-input" placeholder="nome-do-arquivo.js">
+    <div class="modal-btns">
+      <button class="cancel" onclick="closeModal()">Cancelar</button>
+      <button class="ok" id="modal-ok">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  ESTADO
+// ═══════════════════════════════════════════════════════════════
+const API = 'http://127.0.0.1:8002';
+
+const state = {
+  shapes: [],
+  selected: -1,
+  tool: 'select',
+  fill: '#4a6230',
+  fillEnabled: true,
+  stroke: '#2a3a18',
+  strokeEnabled: false,
+  lineWidth: 1,
+  cornerRadius: 3,
+  opacity: 1,
+  zoom: 1,
+  panX: 0, panY: 0,
+  mode: 'visual',   // 'visual' | 'code'
+  currentFile: null,
+  dirty: false,
+  drawing: false,
+  drawStart: null,
+  drawPreview: null,
+  polygonPoints: [],
+  history: [], historyIdx: -1,
+  gridVisible: true,
+  showCoords: true,
+  altDown: false,
+  panStart: null,
+};
+
+let shapeCounter = 0;
+
+// ═══════════════════════════════════════════════════════════════
+//  CANVAS
+// ═══════════════════════════════════════════════════════════════
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+const CW = canvas.width;
+const CH = canvas.height;
+const CX = CW / 2;  // centro X
+const CY = CH / 2;  // centro Y
+
+function toScreen(gx, gy) {
+  return [CX + (gx + state.panX) * state.zoom,
+          CY + (gy + state.panY) * state.zoom];
+}
+function toGame(sx, sy) {
+  return [(sx - CX) / state.zoom - state.panX,
+          (sy - CY) / state.zoom - state.panY];
+}
+
+function render() {
+  ctx.clearRect(0, 0, CW, CH);
+
+  // Fundo
+  ctx.fillStyle = '#1e2a1e';
+  ctx.fillRect(0, 0, CW, CH);
+
+  // Grid
+  if (state.gridVisible) drawGrid();
+
+  // Crosshair (0,0)
+  const [ox, oy] = toScreen(0, 0);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,150,0,0.4)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, CH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(CW, oy); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  if (state.mode === 'visual') {
+    // Formas
+    ctx.save();
+    ctx.translate(CX + state.panX * state.zoom, CY + state.panY * state.zoom);
+    ctx.scale(state.zoom, state.zoom);
+    state.shapes.forEach((s, i) => {
+      if (!s.visible) return;
+      drawShape(ctx, s, i === state.selected);
+    });
+    if (state.drawPreview) drawShape(ctx, state.drawPreview, false, true);
+    if (state.tool === 'polygon' && state.polygonPoints.length > 0) drawPolygonPreview();
+    ctx.restore();
+  } else {
+    // Modo código: executa o textarea
+    runCodeOnCanvas();
+  }
+}
+
+function drawGrid() {
+  const step = Math.max(5, 10 * state.zoom);
+  const [x0, y0] = toScreen(0, 0);
+  ctx.save();
+  for (let x = x0 % step; x < CW; x += step) {
+    const isMajor = Math.abs(Math.round((x - x0) / step) % 5) === 0;
+    ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = isMajor ? 0.8 : 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CH); ctx.stroke();
+  }
+  for (let y = y0 % step; y < CH; y += step) {
+    const isMajor = Math.abs(Math.round((y - y0) / step) % 5) === 0;
+    ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
+    ctx.lineWidth = isMajor ? 0.8 : 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CW, y); ctx.stroke();
+  }
+  // Labels das linhas major
+  if (state.zoom >= 0.6) {
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.font = `${Math.round(8 / state.zoom)}px monospace`;
+    for (let gx = -200; gx <= 200; gx += 50) {
+      const [sx] = toScreen(gx, 0);
+      if (sx > 10 && sx < CW - 10) ctx.fillText(gx, sx + 2, toScreen(0,0)[1] - 2);
+    }
+    for (let gy = -200; gy <= 200; gy += 50) {
+      const [, sy] = toScreen(0, gy);
+      if (sy > 10 && sy < CH - 10) ctx.fillText(gy, toScreen(0,0)[0] + 2, sy - 2);
+    }
+  }
+  ctx.restore();
+}
+
+function drawShape(ctx, s, selected = false, preview = false) {
+  ctx.save();
+  if (s.opacity !== 1) ctx.globalAlpha = s.opacity;
+  if (preview) ctx.globalAlpha = (s.opacity || 1) * 0.6;
+
+  const hasFill   = s.fillEnabled   && s.fill;
+  const hasStroke = s.strokeEnabled && s.stroke;
+
+  if (hasFill)   ctx.fillStyle   = s.fill;
+  if (hasStroke) { ctx.strokeStyle = s.stroke; ctx.lineWidth = s.lineWidth || 1; }
+
+  switch (s.type) {
+    case 'rect':
+      if (hasFill)   ctx.fillRect(s.x, s.y, s.w, s.h);
+      if (hasStroke) ctx.strokeRect(s.x, s.y, s.w, s.h);
+      break;
+    case 'roundrect':
+      ctx.beginPath();
+      ctx.roundRect(s.x, s.y, s.w, s.h, s.r || 3);
+      if (hasFill)   ctx.fill();
+      if (hasStroke) ctx.stroke();
+      break;
+    case 'circle':
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, Math.abs(s.r || 20), 0, Math.PI * 2);
+      if (hasFill)   ctx.fill();
+      if (hasStroke) ctx.stroke();
+      break;
+    case 'ellipse':
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+      if (hasFill)   ctx.fill();
+      if (hasStroke) ctx.stroke();
+      break;
+    case 'line':
+      if (hasStroke) {
+        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+      }
+      break;
+    case 'polygon':
+      if (s.points && s.points.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(s.points[0][0], s.points[0][1]);
+        for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i][0], s.points[i][1]);
+        ctx.closePath();
+        if (hasFill)   ctx.fill();
+        if (hasStroke) ctx.stroke();
+      }
+      break;
+  }
+
+  // Handles de seleção
+  if (selected && !preview) {
+    ctx.strokeStyle = '#4af';
+    ctx.lineWidth = 1 / state.zoom;
+    ctx.setLineDash([3 / state.zoom, 3 / state.zoom]);
+    const bb = getBBox(s);
+    if (bb) ctx.strokeRect(bb.x - 2/state.zoom, bb.y - 2/state.zoom,
+                           bb.w + 4/state.zoom, bb.h + 4/state.zoom);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawPolygonPreview() {
+  if (!state.polygonPoints.length) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,150,0,0.7)';
+  ctx.fillStyle   = state.fillEnabled ? state.fill + '88' : 'transparent';
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  ctx.moveTo(state.polygonPoints[0][0], state.polygonPoints[0][1]);
+  for (let i = 1; i < state.polygonPoints.length; i++)
+    ctx.lineTo(state.polygonPoints[i][0], state.polygonPoints[i][1]);
+  ctx.stroke();
+  state.polygonPoints.forEach(([px, py]) => {
+    ctx.beginPath();
+    ctx.arc(px, py, 3/state.zoom, 0, Math.PI*2);
+    ctx.fillStyle = '#f90'; ctx.fill();
+  });
+  ctx.restore();
+}
+
+function getBBox(s) {
+  switch (s.type) {
+    case 'rect': case 'roundrect': return { x:s.x, y:s.y, w:s.w, h:s.h };
+    case 'circle': return { x:s.x-s.r, y:s.y-s.r, w:s.r*2, h:s.r*2 };
+    case 'ellipse': return { x:s.x-s.w/2, y:s.y-s.h/2, w:s.w, h:s.h };
+    case 'line': return { x:Math.min(s.x,s.x2), y:Math.min(s.y,s.y2),
+                          w:Math.abs(s.x2-s.x)||10, h:Math.abs(s.y2-s.y)||10 };
+    case 'polygon':
+      if (!s.points?.length) return null;
+      const xs=s.points.map(p=>p[0]), ys=s.points.map(p=>p[1]);
+      const x=Math.min(...xs), y=Math.min(...ys);
+      return {x, y, w:Math.max(...xs)-x, h:Math.max(...ys)-y};
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MOUSE EVENTS
+// ═══════════════════════════════════════════════════════════════
+let mouseDownPos = null;
+
+canvas.addEventListener('mousemove', e => {
+  const [gx, gy] = toGame(e.offsetX, e.offsetY);
+  if (state.showCoords)
+    document.getElementById('coords-display').textContent =
+      `x=${Math.round(gx)}, y=${Math.round(gy)}`;
+
+  // Pan com Alt
+  if (state.altDown && mouseDownPos) {
+    state.panX += (e.offsetX - mouseDownPos.x) / state.zoom;
+    state.panY += (e.offsetY - mouseDownPos.y) / state.zoom;
+    mouseDownPos = { x: e.offsetX, y: e.offsetY };
+    render(); return;
+  }
+
+  if (!state.drawing || !state.drawStart) { render(); return; }
+
+  const [sx, sy] = state.drawStart;
+  const dx = gx - sx, dy = gy - sy;
+  const snap = e.shiftKey;
+
+  if (state.tool === 'rect' || state.tool === 'roundrect') {
+    const w = snap ? (Math.abs(dx) > Math.abs(dy) ? dx : Math.sign(dx)*Math.abs(dy)) : dx;
+    const h = snap ? Math.sign(dy) * Math.abs(w) : dy;
+    state.drawPreview = makeShape(state.tool, {x:sx, y:sy, w, h, r: state.cornerRadius});
+  } else if (state.tool === 'circle') {
+    state.drawPreview = makeShape('circle', {x:sx, y:sy, r: Math.hypot(dx,dy)});
+  } else if (state.tool === 'ellipse') {
+    state.drawPreview = makeShape('ellipse', {x:sx+dx/2, y:sy+dy/2, w:Math.abs(dx), h:Math.abs(dy)});
+  } else if (state.tool === 'line') {
+    state.drawPreview = makeShape('line', {x:sx, y:sy, x2:gx, y2:gy});
+  }
+  render();
+});
+
+canvas.addEventListener('mousedown', e => {
+  mouseDownPos = { x: e.offsetX, y: e.offsetY };
+  if (state.altDown) return;
+  const [gx, gy] = toGame(e.offsetX, e.offsetY);
+
+  if (state.tool === 'select') {
+    // Hit test em ordem reversa (último desenhado = topo)
+    let hit = -1;
+    for (let i = state.shapes.length - 1; i >= 0; i--) {
+      if (!state.shapes[i].visible) continue;
+      const bb = getBBox(state.shapes[i]);
+      if (bb && gx >= bb.x && gx <= bb.x+bb.w && gy >= bb.y && gy <= bb.y+bb.h) {
+        hit = i; break;
+      }
+    }
+    selectShape(hit);
+    if (hit >= 0) { state.drawing = true; state.drawStart = [gx, gy]; }
+    return;
+  }
+
+  if (state.tool === 'polygon') {
+    if (e.detail === 2 && state.polygonPoints.length >= 3) {
+      commitPolygon(); return;
+    }
+    state.polygonPoints.push([gx, gy]);
+    render(); return;
+  }
+
+  state.drawing = true;
+  state.drawStart = [gx, gy];
+});
+
+canvas.addEventListener('mouseup', e => {
+  mouseDownPos = null;
+  if (state.altDown || !state.drawing) return;
+  const [gx, gy] = toGame(e.offsetX, e.offsetY);
+
+  if (state.tool === 'select') {
+    // Mover forma selecionada
+    if (state.selected >= 0 && state.drawStart) {
+      const [sx, sy] = state.drawStart;
+      const dx = gx - sx, dy = gy - sy;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        pushHistory();
+        moveShape(state.shapes[state.selected], dx, dy);
+        generateCode();
+      }
+    }
+    state.drawing = false; state.drawStart = null; render(); return;
+  }
+
+  if (state.drawPreview) {
+    pushHistory();
+    state.shapes.push(state.drawPreview);
+    state.drawPreview = null;
+    state.drawing = false;
+    state.drawStart = null;
+    selectShape(state.shapes.length - 1);
+    generateCode();
+    updateShapesList();
+  }
+  state.drawing = false; state.drawStart = null; render();
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.1 : 0.9;
+  state.zoom = Math.max(0.25, Math.min(6, state.zoom * factor));
+  updateZoomLabel(); render();
+}, { passive: false });
+
+canvas.addEventListener('dblclick', e => {
+  if (state.tool === 'polygon' && state.polygonPoints.length >= 3) commitPolygon();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  SHAPES
+// ═══════════════════════════════════════════════════════════════
+function makeShape(type, extra = {}) {
+  return {
+    id: ++shapeCounter,
+    type,
+    name: typeName(type) + ' ' + shapeCounter,
+    fill:          state.fill,
+    fillEnabled:   state.fillEnabled,
+    stroke:        state.stroke,
+    strokeEnabled: state.strokeEnabled,
+    lineWidth:     state.lineWidth,
+    opacity:       state.opacity,
+    visible:       true,
+    x:0, y:0, w:0, h:0, r: state.cornerRadius,
+    x2:0, y2:0, points: [],
+    ...extra
+  };
+}
+
+function typeName(t) {
+  return {rect:'Rect', roundrect:'RRect', circle:'Círculo',
+          ellipse:'Elipse', line:'Linha', polygon:'Polígono'}[t] || t;
+}
+
+function commitPolygon() {
+  if (state.polygonPoints.length < 3) { state.polygonPoints=[]; render(); return; }
+  pushHistory();
+  const s = makeShape('polygon', { points: [...state.polygonPoints] });
+  state.shapes.push(s);
+  state.polygonPoints = [];
+  selectShape(state.shapes.length - 1);
+  generateCode(); updateShapesList(); render();
+}
+
+function moveShape(s, dx, dy) {
+  if (s.type === 'polygon') {
+    s.points = s.points.map(([x,y]) => [x+dx, y+dy]);
+  } else {
+    s.x += dx; s.y += dy;
+    if (s.x2 !== undefined) { s.x2 += dx; s.y2 += dy; }
+  }
+}
+
+function selectShape(idx) {
+  state.selected = idx;
+  updateShapesList();
+  updatePropsPanel();
+  render();
+}
+
+function deleteSelectedShape() {
+  if (state.selected < 0) return;
+  pushHistory();
+  state.shapes.splice(state.selected, 1);
+  state.selected = -1;
+  generateCode(); updateShapesList(); updatePropsPanel(); render();
+}
+
+function updateShapesList() {
+  const list = document.getElementById('shapes-list');
+  list.innerHTML = '';
+  state.shapes.forEach((s, i) => {
+    const div = document.createElement('div');
+    div.className = 'shape-item' + (i === state.selected ? ' selected' : '');
+    div.innerHTML = `
+      <span class="vis" title="${s.visible?'Visível':'Oculto'}" data-i="${i}">
+        ${s.visible ? '&#128065;' : '&#128683;'}
+      </span>
+      <span class="name">${s.name}</span>
+      <span class="del" data-del="${i}">&#10005;</span>`;
+    div.addEventListener('click', ev => {
+      if (ev.target.dataset.del !== undefined) {
+        state.selected = +ev.target.dataset.del;
+        deleteSelectedShape(); return;
+      }
+      if (ev.target.dataset.i !== undefined) {
+        state.shapes[+ev.target.dataset.i].visible ^= 1;
+        generateCode(); updateShapesList(); render(); return;
+      }
+      selectShape(i);
+    });
+    list.appendChild(div);
+  });
+  document.getElementById('status-shapes').textContent = `${state.shapes.length} formas`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CODE GENERATION
+// ═══════════════════════════════════════════════════════════════
+function generateCode() {
+  const lines = [];
+  state.shapes.forEach(s => {
+    if (!s.visible) return;
+    lines.push('ctx.save();');
+    if (s.opacity !== 1) lines.push(`ctx.globalAlpha = ${s.opacity};`);
+    const hf = s.fillEnabled && s.fill;
+    const hs = s.strokeEnabled && s.stroke;
+    if (hf) lines.push(`ctx.fillStyle = '${s.fill}';`);
+    if (hs) { lines.push(`ctx.strokeStyle = '${s.stroke}';`);
+               lines.push(`ctx.lineWidth = ${s.lineWidth};`); }
+    const x=r(s.x), y=r(s.y), w=r(s.w), h=r(s.h), cr=r(s.r||3);
+    switch (s.type) {
+      case 'rect':
+        if (hf) lines.push(`ctx.fillRect(${x}, ${y}, ${w}, ${h});`);
+        if (hs) lines.push(`ctx.strokeRect(${x}, ${y}, ${w}, ${h});`);
+        break;
+      case 'roundrect':
+        lines.push(`ctx.beginPath();`);
+        lines.push(`ctx.roundRect(${x}, ${y}, ${w}, ${h}, ${cr});`);
+        if (hf) lines.push(`ctx.fill();`);
+        if (hs) lines.push(`ctx.stroke();`);
+        break;
+      case 'circle':
+        lines.push(`ctx.beginPath();`);
+        lines.push(`ctx.arc(${x}, ${y}, ${r(s.r)}, 0, Math.PI * 2);`);
+        if (hf) lines.push(`ctx.fill();`);
+        if (hs) lines.push(`ctx.stroke();`);
+        break;
+      case 'ellipse':
+        lines.push(`ctx.beginPath();`);
+        lines.push(`ctx.ellipse(${x}, ${y}, ${r(s.w/2)}, ${r(s.h/2)}, 0, 0, Math.PI * 2);`);
+        if (hf) lines.push(`ctx.fill();`);
+        if (hs) lines.push(`ctx.stroke();`);
+        break;
+      case 'line':
+        lines.push(`ctx.beginPath();`);
+        lines.push(`ctx.moveTo(${x}, ${y});`);
+        lines.push(`ctx.lineTo(${r(s.x2)}, ${r(s.y2)});`);
+        if (hs) lines.push(`ctx.stroke();`);
+        break;
+      case 'polygon':
+        if (s.points?.length > 1) {
+          lines.push(`ctx.beginPath();`);
+          lines.push(`ctx.moveTo(${r(s.points[0][0])}, ${r(s.points[0][1])});`);
+          for (let i=1;i<s.points.length;i++)
+            lines.push(`ctx.lineTo(${r(s.points[i][0])}, ${r(s.points[i][1])});`);
+          lines.push(`ctx.closePath();`);
+          if (hf) lines.push(`ctx.fill();`);
+          if (hs) lines.push(`ctx.stroke();`);
+        }
+        break;
+    }
+    lines.push('ctx.restore();');
+    lines.push('');
+  });
+  document.getElementById('code-area').value = lines.join('\n');
+  markDirty();
+  runCodeOnCanvas();
+}
+
+function r(n) { return Math.round(n * 100) / 100; }
+
+// ═══════════════════════════════════════════════════════════════
+//  CODE EXECUTION
+// ═══════════════════════════════════════════════════════════════
+function runCodeOnCanvas() {
+  const code = document.getElementById('code-area').value;
+  const errEl = document.getElementById('code-error');
+  ctx.save();
+  ctx.translate(CX + state.panX * state.zoom, CY + state.panY * state.zoom);
+  ctx.scale(state.zoom, state.zoom);
+  try {
+    const fn = new Function('ctx', 'Math', code);
+    fn(ctx, Math);
+    errEl.style.display = 'none';
+    status('OK');
+  } catch(e) {
+    errEl.textContent = '⚠ ' + e.message;
+    errEl.style.display = 'block';
+    status('Erro no código: ' + e.message);
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  FILE OPERATIONS
+// ═══════════════════════════════════════════════════════════════
+async function loadFileList() {
+  try {
+    const res = await fetch(`${API}/api/files`);
+    return await res.json();
+  } catch { return []; }
+}
+
+async function openFile(name) {
+  try {
+    const res = await fetch(`${API}/api/file/${name}?v=${Date.now()}`);
+    const code = await res.text();
+    document.getElementById('code-area').value = code;
+    state.currentFile = name;
+    state.shapes = [];
+    state.selected = -1;
+    state.mode = 'code';
+    setMode('code');
+    updateShapesList();
+    updateFileTag();
+    markClean();
+    status(`Carregado: ${name}`);
+    render();
+  } catch(e) { status('Erro ao carregar: ' + e.message); }
+}
+
+async function saveFile() {
+  if (!state.currentFile) { openModal('save-as'); return; }
+  const code = document.getElementById('code-area').value;
+  try {
+    await fetch(`${API}/api/file/${state.currentFile}`, {
+      method:'POST', body:code,
+      headers:{'Content-Type':'text/plain'}
+    });
+    markClean();
+    status(`Salvo: ${state.currentFile}`);
+  } catch(e) { status('Erro ao salvar: ' + e.message); }
+}
+
+async function backupFile() {
+  if (!state.currentFile) { status('Nenhum arquivo aberto.'); return; }
+  try {
+    const res = await fetch(`${API}/api/backup/${state.currentFile}`, { method:'POST' });
+    const data = await res.json();
+    status(`Backup criado: ${data.backup}`);
+    loadBackups();
+  } catch(e) { status('Erro no backup: ' + e.message); }
+}
+
+async function loadBackups() {
+  const list = document.getElementById('bkp-list');
+  list.innerHTML = '';
+  try {
+    const res  = await fetch(`${API}/api/backups`);
+    const bkps = await res.json();
+    if (!bkps.length) { list.innerHTML='<div style="color:#555;font-size:10px;padding:8px">Nenhum backup.</div>'; return; }
+    bkps.reverse().forEach(name => {
+      const d = document.createElement('div');
+      d.className = 'bkp-item';
+      d.innerHTML = `
+        <span class="bkp-name" title="${name}">${name}</span>
+        <div class="bkp-actions">
+          <button onclick="restoreBackup('${name}')">&#8617; Restaurar</button>
+          <button onclick="deleteBackup('${name}')">&#10005;</button>
+        </div>`;
+      list.appendChild(d);
+    });
+  } catch { list.innerHTML='<div style="color:#f66;font-size:10px;padding:8px">Erro ao carregar backups.</div>'; }
+}
+
+async function restoreBackup(name) {
+  if (!confirm(`Restaurar ${name}?\nIsso vai sobrescrever o arquivo original.`)) return;
+  try {
+    const res = await fetch(`${API}/api/restore/${name}`, { method:'POST' });
+    const d   = await res.json();
+    status(`Restaurado: ${d.restored}`);
+    if (d.restored === state.currentFile) await openFile(state.currentFile);
+  } catch(e) { status('Erro: ' + e.message); }
+}
+
+async function deleteBackup(name) {
+  if (!confirm(`Excluir backup ${name}?`)) return;
+  try {
+    await fetch(`${API}/api/delete/${name}`, { method:'POST' });
+    status(`Backup excluído: ${name}`);
+    loadBackups();
+  } catch(e) { status('Erro: ' + e.message); }
+}
+
+async function createNewFile(name) {
+  try {
+    const res  = await fetch(`${API}/api/new`, {
+      method:'POST', body:JSON.stringify({name}),
+      headers:{'Content-Type':'application/json'}
+    });
+    const data = await res.json();
+    if (!data.ok) { status('Erro: ' + data.error); return; }
+    await openFile(data.file);
+    status(`Novo asset criado: ${data.file}`);
+  } catch(e) { status('Erro: ' + e.message); }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+function status(msg) { document.getElementById('status-msg').textContent = msg; }
+
+function markDirty() {
+  state.dirty = true;
+  document.getElementById('dirty-tag').classList.add('on');
+}
+function markClean() {
+  state.dirty = false;
+  document.getElementById('dirty-tag').classList.remove('on');
+}
+
+function updateFileTag() {
+  document.getElementById('file-tag').textContent = state.currentFile || '— nenhum arquivo —';
+  document.getElementById('status-file').textContent = state.currentFile || 'Nenhum arquivo';
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  document.getElementById('btn-run-visual').classList.toggle('active', mode === 'visual');
+  document.getElementById('btn-run-code').classList.toggle('active', mode === 'code');
+  render();
+}
+
+function setTool(tool) {
+  state.tool = tool;
+  state.polygonPoints = [];
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+  canvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+  document.getElementById('status-tool').textContent = 'Ferramenta: ' + typeName(tool);
+}
+
+function zoomSet(z) { state.zoom = Math.max(0.25, Math.min(6, z)); updateZoomLabel(); render(); }
+function updateZoomLabel() {
+  const pct = Math.round(state.zoom * 100) + '%';
+  document.getElementById('zoom-label').textContent = pct;
+}
+function centerView() { state.panX = 0; state.panY = 0; render(); }
+
+function updateColorBtns() {
+  const fb = document.getElementById('fill-btn');
+  fb.style.background = state.fillEnabled ? state.fill : '';
+  fb.className = 'color-btn' + (state.fillEnabled ? '' : ' none');
+  const sb = document.getElementById('stroke-btn');
+  sb.style.background = state.strokeEnabled ? state.stroke : '';
+  sb.className = 'color-btn' + (state.strokeEnabled ? '' : ' none');
+  document.getElementById('fill-picker').value  = state.fill;
+  document.getElementById('stroke-picker').value = state.stroke;
+}
+
+function updatePropsPanel() {
+  const s = state.shapes[state.selected];
+  document.getElementById('props-empty').style.display = s ? 'none' : 'block';
+  document.getElementById('props-form').style.display  = s ? 'block' : 'none';
+  if (!s) return;
+  document.getElementById('p-name').value    = s.name;
+  document.getElementById('p-x').value       = r(s.x);
+  document.getElementById('p-y').value       = r(s.y);
+  document.getElementById('p-w').value       = r(s.w || s.r || 0);
+  document.getElementById('p-h').value       = r(s.h || 0);
+  document.getElementById('p-r').value       = r(s.r || 0);
+  document.getElementById('p-opacity').value = s.opacity;
+  document.getElementById('p-fill').value    = s.fill || '';
+  document.getElementById('p-stroke').value  = s.stroke || '';
+  document.getElementById('p-lw').value      = s.lineWidth || 1;
+}
+
+function applyProps() {
+  const s = state.shapes[state.selected];
+  if (!s) return;
+  pushHistory();
+  s.name    = document.getElementById('p-name').value;
+  s.x       = +document.getElementById('p-x').value;
+  s.y       = +document.getElementById('p-y').value;
+  const wv  = +document.getElementById('p-w').value;
+  if (s.type === 'circle') s.r = wv;
+  else s.w = wv;
+  s.h       = +document.getElementById('p-h').value;
+  s.r       = +document.getElementById('p-r').value;
+  s.opacity = +document.getElementById('p-opacity').value;
+  s.fill    = document.getElementById('p-fill').value;
+  s.stroke  = document.getElementById('p-stroke').value;
+  s.lineWidth = +document.getElementById('p-lw').value;
+  generateCode(); updateShapesList(); render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UNDO / REDO
+// ═══════════════════════════════════════════════════════════════
+function pushHistory() {
+  state.history.splice(state.historyIdx + 1);
+  state.history.push(JSON.stringify(state.shapes));
+  if (state.history.length > 60) state.history.shift();
+  state.historyIdx = state.history.length - 1;
+}
+function undo() {
+  if (state.historyIdx <= 0) return;
+  state.historyIdx--;
+  state.shapes = JSON.parse(state.history[state.historyIdx]);
+  state.selected = -1;
+  generateCode(); updateShapesList(); render();
+}
+function redo() {
+  if (state.historyIdx >= state.history.length - 1) return;
+  state.historyIdx++;
+  state.shapes = JSON.parse(state.history[state.historyIdx]);
+  generateCode(); updateShapesList(); render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MODAL
+// ═══════════════════════════════════════════════════════════════
+let modalCallback = null;
+
+function openModal(type) {
+  const overlay = document.getElementById('modal-overlay');
+  const input   = document.getElementById('modal-input');
+  const title   = document.getElementById('modal-title');
+  if (type === 'new') {
+    title.textContent = 'Novo asset';
+    input.value = 'NovoAsset.js';
+    modalCallback = name => createNewFile(name);
+  } else if (type === 'open') {
+    title.textContent = 'Abrir entidade';
+    input.value = '';
+    loadFileList().then(files => {
+      input.setAttribute('list', 'file-list');
+      let dl = document.getElementById('file-list');
+      if (!dl) { dl = document.createElement('datalist'); dl.id='file-list'; document.body.appendChild(dl); }
+      dl.innerHTML = files.map(f=>`<option value="${f}">`).join('');
+    });
+    modalCallback = name => openFile(name);
+  } else if (type === 'save-as') {
+    title.textContent = 'Salvar como';
+    input.value = state.currentFile || 'NovoAsset.js';
+    modalCallback = async name => {
+      state.currentFile = name;
+      updateFileTag();
+      await saveFile();
+    };
+  }
+  overlay.classList.add('show');
+  setTimeout(() => input.focus(), 50);
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('show');
+  modalCallback = null;
+}
+
+document.getElementById('modal-ok').addEventListener('click', () => {
+  const val = document.getElementById('modal-input').value.trim();
+  if (!val) return;
+  closeModal();
+  if (modalCallback) modalCallback(val);
+});
+document.getElementById('modal-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('modal-ok').click();
+  if (e.key === 'Escape') closeModal();
+});
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-overlay')) closeModal();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  MENU SYSTEM
+// ═══════════════════════════════════════════════════════════════
+document.querySelectorAll('.menu-btn').forEach(btn => {
+  btn.addEventListener('click', e => {
+    const id = 'menu-' + btn.dataset.menu;
+    const dd = document.getElementById(id);
+    const isOpen = dd.classList.contains('show');
+    document.querySelectorAll('.dropdown').forEach(d => d.classList.remove('show'));
+    document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('open'));
+    if (!isOpen) {
+      dd.classList.add('show');
+      btn.classList.add('open');
+      dd.style.left = btn.offsetLeft + 'px';
+      dd.style.top  = (btn.offsetTop + btn.offsetHeight) + 'px';
+    }
+    e.stopPropagation();
+  });
+});
+
+document.addEventListener('click', () => {
+  document.querySelectorAll('.dropdown').forEach(d => d.classList.remove('show'));
+  document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('open'));
+});
+
+document.querySelectorAll('.dd-item[data-action]').forEach(item => {
+  item.addEventListener('click', () => menuAction(item.dataset.action));
+});
+
+function menuAction(action) {
+  switch(action) {
+    case 'new':       openModal('new'); break;
+    case 'open':      openModal('open'); break;
+    case 'save':      saveFile(); break;
+    case 'backup':    backupFile(); break;
+    case 'backups':   switchTab('bkp'); loadBackups(); break;
+    case 'viewer':
+    case 'open-viewer': window.open('http://127.0.0.1:8002/asset-viewer.html', '_blank'); break;
+    case 'undo':      undo(); break;
+    case 'redo':      redo(); break;
+    case 'del-shape': deleteSelectedShape(); break;
+    case 'clear-shapes':
+      if (confirm('Limpar todas as formas?')) {
+        pushHistory(); state.shapes=[]; state.selected=-1;
+        generateCode(); updateShapesList(); render();
+      }
+      break;
+    case 'copy-code':
+      navigator.clipboard.writeText(document.getElementById('code-area').value);
+      status('Código copiado!'); break;
+    case 'toggle-grid':  state.gridVisible ^= 1; render(); break;
+    case 'toggle-coords': state.showCoords ^= 1; break;
+    case 'zoom-in':   zoomSet(state.zoom * 1.2); break;
+    case 'zoom-out':  zoomSet(state.zoom / 1.2); break;
+    case 'zoom-reset': zoomSet(1); break;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.getElementById('tab-code').style.display  = name==='code'  ? 'flex' : 'none';
+  document.getElementById('tab-props').style.display = name==='props' ? 'block': 'none';
+  document.getElementById('tab-bkp').style.display   = name==='bkp'   ? 'block': 'none';
+}
+document.querySelectorAll('.tab-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    switchTab(b.dataset.tab);
+    if (b.dataset.tab === 'bkp') loadBackups();
+    if (b.dataset.tab === 'props') updatePropsPanel();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  TOOLBAR EVENTS
+// ═══════════════════════════════════════════════════════════════
+document.querySelectorAll('.tool-btn[data-tool]').forEach(b => {
+  b.addEventListener('click', () => setTool(b.dataset.tool));
+});
+
+document.getElementById('fill-btn').addEventListener('click', () => {
+  document.getElementById('fill-picker').click();
+});
+document.getElementById('fill-picker').addEventListener('input', e => {
+  state.fill = e.target.value;
+  state.fillEnabled = true;
+  updateColorBtns();
+});
+document.getElementById('no-fill-btn').addEventListener('click', () => {
+  state.fillEnabled = !state.fillEnabled;
+  updateColorBtns();
+});
+document.getElementById('stroke-btn').addEventListener('click', () => {
+  state.strokeEnabled = true;
+  document.getElementById('stroke-picker').click();
+});
+document.getElementById('stroke-picker').addEventListener('input', e => {
+  state.stroke = e.target.value;
+  state.strokeEnabled = true;
+  updateColorBtns();
+});
+document.getElementById('no-stroke-btn').addEventListener('click', () => {
+  state.strokeEnabled = !state.strokeEnabled;
+  updateColorBtns();
+});
+document.getElementById('lw-input').addEventListener('change', e => {
+  state.lineWidth = +e.target.value;
+});
+document.getElementById('cr-input').addEventListener('change', e => {
+  state.cornerRadius = +e.target.value;
+});
+document.getElementById('opacity-slider').addEventListener('input', e => {
+  state.opacity = +e.target.value;
+  document.getElementById('opacity-val').textContent = Math.round(state.opacity*100)+'%';
+});
+
+document.getElementById('btn-run-visual').addEventListener('click', () => {
+  state.shapes = []; state.selected = -1;
+  document.getElementById('code-area').value = '';
+  generateCode(); updateShapesList(); setMode('visual');
+});
+document.getElementById('btn-run-code').addEventListener('click', () => setMode('code'));
+
+document.getElementById('btn-run').addEventListener('click', () => {
+  if (state.mode !== 'code') setMode('code');
+  render();
+});
+document.getElementById('btn-copy-code').addEventListener('click', () => {
+  navigator.clipboard.writeText(document.getElementById('code-area').value);
+  status('Código copiado!');
+});
+document.getElementById('btn-fmt').addEventListener('click', () => {
+  if (confirm('Limpar o código?')) {
+    document.getElementById('code-area').value = '';
+    render();
+  }
+});
+document.getElementById('btn-clear-shapes').addEventListener('click', () => menuAction('clear-shapes'));
+
+document.getElementById('code-area').addEventListener('input', () => {
+  markDirty();
+  if (state.mode === 'code') render();
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  state.altDown = e.altKey;
+
+  if (e.ctrlKey) {
+    if (e.key==='s') { e.preventDefault(); saveFile(); }
+    if (e.key==='z') { e.preventDefault(); undo(); }
+    if (e.key==='y') { e.preventDefault(); redo(); }
+    if (e.key==='n') { e.preventDefault(); openModal('new'); }
+    if (e.key==='o') { e.preventDefault(); openModal('open'); }
+    if (e.key==='b') { e.preventDefault(); backupFile(); }
+    if (e.shiftKey && e.key==='C') { navigator.clipboard.writeText(document.getElementById('code-area').value); }
+    return;
+  }
+  switch(e.key) {
+    case 'v': case 'V': setTool('select'); break;
+    case 'r': case 'R': setTool('rect'); break;
+    case 'u': case 'U': setTool('roundrect'); break;
+    case 'c': case 'C': setTool('circle'); break;
+    case 'e': case 'E': setTool('ellipse'); break;
+    case 'l': case 'L': setTool('line'); break;
+    case 'p': case 'P': setTool('polygon'); break;
+    case 'Delete': deleteSelectedShape(); break;
+    case 'Escape': state.polygonPoints=[]; render(); break;
+    case 'g': case 'G': state.gridVisible ^= 1; render(); break;
+    case '+': case '=': zoomSet(state.zoom * 1.2); break;
+    case '-': zoomSet(state.zoom / 1.2); break;
+    case '0': zoomSet(1); break;
+  }
+});
+document.addEventListener('keyup', e => { state.altDown = e.altKey; });
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════
+updateColorBtns();
+setTool('select');
+switchTab('code');
+render();
+status('Pronto. Ctrl+O para abrir um arquivo, ou use as ferramentas de desenho.');
+
+// Render loop para animação suave
+function loop() { if (state.drawing || state.polygonPoints.length) render(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

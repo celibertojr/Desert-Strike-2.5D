@@ -15,7 +15,7 @@ import {
   SCROLL_MIN, SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
   HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
-  SCORE_TANK, SCORE_MISSILE_TANK, SCORE_SOLDIER, WAVE_KILLS,
+  SCORE_TANK, SCORE_MISSILE_LAUNCHER, SCORE_SOLDIER, WAVE_KILLS,
   DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE
 } from '../config.js';
 
@@ -24,14 +24,14 @@ import { playShot, playBoom, playIntroMusic, stopIntroMusic } from './Audio.js';
 
 import { drawTerrain } from '../systems/Terrain.js';
 import { drawStaticObjects } from '../systems/StaticObjects.js';
-import { trySpawn, createTank, createMissileTank, createSoldier } from '../systems/Spawner.js';
+import { trySpawn, createTank, createMissileLauncher, createSoldier } from '../systems/Spawner.js';
 
 import { drawHealthPack } from '../entities/HealthPack.js';
 import { drawArmamentPack } from '../entities/ArmamentPack.js';
 import { drawPlane } from '../entities/Plane.js';
 import { drawSoldier } from '../entities/Soldier.js';
 import { drawDefaultTank } from '../entities/DefaultTank.js';
-import { drawMissileTank } from '../entities/MissileTank.js';
+import { drawMissileLauncher } from '../entities/MissileLauncher.js';
 import { drawBullet } from '../entities/Bullet.js';
 import {
   createExplosion, updateExplosion, drawExplosion
@@ -119,7 +119,7 @@ export class Game {
       this.state.enemies.push(createSoldier(160 + i * 280, this.state.player.wy - 280));
     }
     this.state.enemies.push(createTank(350, this.state.player.wy - 480));
-    this.state.enemies.push(createMissileTank(540, this.state.player.wy - 620));
+    this.state.enemies.push(createMissileLauncher(540, this.state.player.wy - 620));
 
     updateLivesUI(this.state.lives);
     this.canvas.focus();
@@ -407,8 +407,8 @@ export class Game {
 
       if (e.type === 'soldier') {
         this._updateSoldier(e, ex, ey, dist, dt, s);
-      } else if (e.type === 'missileTank') {
-        this._updateMissileTank(e, ex, ey, dist, dt, s);
+      } else if (e.type === 'missileLauncher') {
+        this._updateMissileLauncher(e, ex, ey, dist, dt, s);
       } else {
         this._updateTank(e, ex, ey, dist, dt, s);
       }
@@ -490,7 +490,7 @@ export class Game {
     }
   }
 
-  _updateMissileTank(e, ex, ey, dist, dt, s) {
+  _updateMissileLauncher(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
     if (e.reloadT > 0) {
       e.reloadT -= dt;
@@ -767,17 +767,17 @@ export class Game {
       ctx.globalAlpha = fadeAlpha;
         if (e.type === 'tank') {
           drawDefaultTank(ctx, sx, sy, e.angle, blink);
-        } else if (e.type === 'missileTank') {
-          drawMissileTank(ctx, sx, sy, e.angle, blink, e.hasMissile);
+        } else if (e.type === 'missileLauncher') {
+          drawMissileLauncher(ctx, sx, sy, e.angle, blink, e.hasMissile);
         }
       else drawSoldier(ctx, sx, sy, e.dir, e.legPhase, blink);
 
       // Barra de HP do tanque
-      if ((e.type === 'tank' || e.type === 'missileTank') && e.hp < (e.type === 'missileTank' ? 4 : 3)) {
-        const maxHp = e.type === 'missileTank' ? 4 : 3;
+      if ((e.type === 'tank' || e.type === 'missileLauncher') && e.hp < (e.type === 'missileLauncher' ? 4 : 3)) {
+        const maxHp = e.type === 'missileLauncher' ? 4 : 3;
         ctx.fillStyle = 'rgba(0,0,0,0.5)';
         ctx.fillRect(sx - 17, sy - 46, 34, 5);
-        ctx.fillStyle = e.type === 'missileTank' ? '#7df' : '#4f4';
+        ctx.fillStyle = e.type === 'missileLauncher' ? '#7df' : '#4f4';
         ctx.fillRect(sx - 17, sy - 46, 34 * (e.hp / maxHp), 5);
       }
       ctx.restore();
@@ -847,7 +847,7 @@ export class Game {
   }
 
   _getEnemyScore(enemy) {
-    if (enemy.type === 'missileTank') return SCORE_MISSILE_TANK;
+    if (enemy.type === 'missileLauncher') return SCORE_MISSILE_LAUNCHER;
     if (enemy.type === 'tank') return SCORE_TANK;
     return SCORE_SOLDIER;
   }

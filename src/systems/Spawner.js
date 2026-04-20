@@ -9,9 +9,9 @@
  */
 
 import {
-  W, MAX_ENEMIES, MAX_TANKS, MAX_MISSILE_TANKS, MAX_SOLDIERS,
+  W, MAX_ENEMIES, MAX_TANKS, MAX_MISSILE_LAUNCHERS, MAX_SOLDIERS,
   SPAWN_DIST, SPAWN_DIST_VARIANCE, SPAWN_INTERVAL_MIN, SPAWN_INTERVAL_MAX,
-  TANK_HP, MISSILE_TANK_HP, SOLDIER_HP
+  TANK_HP, MISSILE_LAUNCHER_HP, SOLDIER_HP
 } from '../config.js';
 
 /**
@@ -23,7 +23,7 @@ export function trySpawn(state) {
   if (now - state.lastSpawn < state.spawnInterval) return;
 
   const tanks = state.enemies.filter(e => e.type === 'tank').length;
-  const missileTanks = state.enemies.filter(e => e.type === 'missileTank').length;
+  const missileLaunchers = state.enemies.filter(e => e.type === 'missileLauncher').length;
   const soldiers = state.enemies.filter(e => e.type === 'soldier').length;
 
   if (state.enemies.length >= MAX_ENEMIES) return;
@@ -36,8 +36,8 @@ export function trySpawn(state) {
   if (tanks < MAX_TANKS) {
     for (let i = 0; i < 30; i++) candidates.push('tank');
   }
-  if (missileTanks < MAX_MISSILE_TANKS) {
-    for (let i = 0; i < 15; i++) candidates.push('missileTank');
+  if (missileLaunchers < MAX_MISSILE_LAUNCHERS) {
+    for (let i = 0; i < 15; i++) candidates.push('missileLauncher');
   }
 
   if (candidates.length === 0) {
@@ -52,8 +52,8 @@ export function trySpawn(state) {
 
   if (type === 'tank') {
     state.enemies.push(createTank(wx, wy));
-  } else if (type === 'missileTank') {
-    state.enemies.push(createMissileTank(wx, wy));
+  } else if (type === 'missileLauncher') {
+    state.enemies.push(createMissileLauncher(wx, wy));
   } else {
     state.enemies.push(createSoldier(wx, wy));
   }
@@ -80,11 +80,11 @@ export function createTank(wx, wy) {
 }
 
 /** Cria um novo tanque lançador de míssil */
-export function createMissileTank(wx, wy) {
+export function createMissileLauncher(wx, wy) {
   return {
-    type: 'missileTank',
+    type: 'missileLauncher',
     wx, wy,
-    hp: MISSILE_TANK_HP,
+    hp: MISSILE_LAUNCHER_HP,
     angle: Math.PI,
     vx: 0, vy: 0,
     moveT: 80 + Math.random() * 80,

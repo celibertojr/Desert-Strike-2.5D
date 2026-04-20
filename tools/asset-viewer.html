@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Desert Strike — Asset Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111;
+      color: #ccc;
+      font: 12px monospace;
+      padding: 20px;
+    }
+
+    h1 {
+      color: #f90;
+      font-size: 16px;
+      margin-bottom: 20px;
+      letter-spacing: 2px;
+    }
+
+    .section {
+      margin-bottom: 32px;
+    }
+
+    .section-title {
+      color: #f90;
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #333;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .card {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 6px;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .card canvas {
+      display: block;
+      background: #222e1a;
+      border-radius: 3px;
+    }
+
+    .card .label {
+      margin-top: 6px;
+      font-size: 10px;
+      color: #888;
+    }
+
+    .card .label b {
+      color: #ccc;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+<h1>&#9992; DESERT STRIKE — ASSET VIEWER</h1>
+
+<div id="root"></div>
+
+<script type="module">
+import { drawPlane }           from '../src/entities/Plane.js';
+import { drawDefaultTank }     from '../src/entities/DefaultTank.js';
+import { drawMissileLauncher } from '../src/entities/MissileLauncher.js';
+import { drawSoldier }         from '../src/entities/Soldier.js';
+import { drawBullet }          from '../src/entities/Bullet.js';
+import { drawHealthPack }      from '../src/entities/HealthPack.js';
+import { drawArmamentPack }    from '../src/entities/ArmamentPack.js';
+import { createExplosion, updateExplosion, drawExplosion } from '../src/entities/Explosion.js';
+
+const root = document.getElementById('root');
+
+// ─── Utilitários ─────────────────────────────────────────────────────────────
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width  = w;
+  c.height = h;
+  return c;
+}
+
+function card(canvas, name, sub = '') {
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.appendChild(canvas);
+  const lbl = document.createElement('div');
+  lbl.className = 'label';
+  lbl.innerHTML = `<b>${name}</b>${sub}`;
+  div.appendChild(lbl);
+  return div;
+}
+
+function section(title, cards) {
+  const sec = document.createElement('div');
+  sec.className = 'section';
+  const h = document.createElement('div');
+  h.className = 'section-title';
+  h.textContent = title;
+  sec.appendChild(h);
+  const row = document.createElement('div');
+  row.className = 'row';
+  cards.forEach(c => row.appendChild(c));
+  sec.appendChild(row);
+  root.appendChild(sec);
+}
+
+// ─── Avião ────────────────────────────────────────────────────────────────────
+
+{
+  const variants = [
+    { lean: 0,    thrust: 0,   flash: false, label: 'Reto',      sub: 'thrust 0%' },
+    { lean: 0,    thrust: 0.7, flash: false, label: 'Turbina',   sub: 'thrust 70%' },
+    { lean: -0.9, thrust: 0.4, flash: false, label: 'Bank ←',    sub: 'lean -0.9' },
+    { lean: 0.9,  thrust: 0.4, flash: false, label: 'Bank →',    sub: 'lean +0.9' },
+    { lean: 0,    thrust: 0,   flash: true,  label: 'Atirando',  sub: 'flash' },
+  ];
+
+  const cards = variants.map(v => {
+    const c = makeCanvas(110, 110);
+    const ctx = c.getContext('2d');
+    drawPlane(ctx, 55, 60, v.lean, v.flash, v.thrust);
+    return card(c, v.label, `<br>${v.sub}`);
+  });
+
+  section('✈  AVIÃO DO JOGADOR', cards);
+}
+
+// ─── Tanque ───────────────────────────────────────────────────────────────────
+
+{
+  const angles = [
+    { a: Math.PI,      label: '↓ Sul'   },
+    { a: Math.PI / 2,  label: '→ Leste' },
+    { a: 0,            label: '↑ Norte' },
+    { a: -Math.PI / 2, label: '← Oeste' },
+    { a: Math.PI * 0.75, label: '↙ Sudoeste' },
+  ];
+
+  const cards = angles.map(v => {
+    const c = makeCanvas(100, 130);
+    const ctx = c.getContext('2d');
+    drawDefaultTank(ctx, 50, 65, v.a, false);
+    return card(c, 'Tanque', `<br>${v.label}`);
+  });
+
+  section('🛡  TANQUE', cards);
+}
+
+// ─── Caminhão Lançador ────────────────────────────────────────────────────────
+
+{
+  const variants = [
+    { a: Math.PI,      m: true,  label: '↓ Carregado' },
+    { a: Math.PI,      m: false, label: '↓ Recarregando' },
+    { a: Math.PI / 2,  m: true,  label: '→ Carregado' },
+    { a: 0,            m: true,  label: '↑ Carregado' },
+    { a: -Math.PI / 2, m: true,  label: '← Carregado' },
+  ];
+
+  const cards = variants.map(v => {
+    const c = makeCanvas(120, 180);
+    const ctx = c.getContext('2d');
+    drawMissileLauncher(ctx, 60, 100, v.a, false, v.m);
+    return card(c, 'Lançador', `<br>${v.label}`);
+  });
+
+  section('🚀  CAMINHÃO LANÇADOR DE MÍSSIL', cards);
+}
+
+// ─── Soldado ──────────────────────────────────────────────────────────────────
+
+{
+  const variants = [
+    { dir: 1,  phase: 0,            label: 'Parado →' },
+    { dir: -1, phase: 0,            label: 'Parado ←' },
+    { dir: 1,  phase: Math.PI * 0.5, label: 'Andando →' },
+    { dir: 1,  phase: Math.PI,      label: 'Andando 2 →' },
+    { dir: -1, phase: Math.PI * 0.5, label: 'Andando ←' },
+  ];
+
+  const cards = variants.map(v => {
+    const c = makeCanvas(80, 90);
+    const ctx = c.getContext('2d');
+    drawSoldier(ctx, 40, 50, v.dir, v.phase, false);
+    return card(c, 'Soldado', `<br>${v.label}`);
+  });
+
+  section('💂  SOLDADO', cards);
+}
+
+// ─── Projéteis ────────────────────────────────────────────────────────────────
+
+{
+  const bullets = [
+    {
+      b: { wx: 40, wy: 55, vx: 0, vy: -11, life: 30, own: 'p' },
+      label: 'Bala jogador', sub: 'own=p'
+    },
+    {
+      b: { wx: 40, wy: 55, vx: 0, vy: -7, life: 30, own: 'p', playerMissile: true, angle: 0 },
+      label: 'Míssil asa', sub: 'playerMissile'
+    },
+    {
+      b: { wx: 40, wy: 60, vx: 0, vy: -7, life: 30, own: 'p', heavyPlayerMissile: true, blastRadius: 125 },
+      label: 'Míssil pesado', sub: 'heavyPlayerMissile'
+    },
+    {
+      b: { wx: 40, wy: 55, vx: 0, vy: 5, life: 30, own: 'e' },
+      label: 'Bala soldado', sub: 'own=e'
+    },
+    {
+      b: { wx: 40, wy: 55, vx: 0, vy: 5, life: 30, own: 'e', big: true },
+      label: 'Canhão tanque', sub: 'big=true'
+    },
+    {
+      b: { wx: 40, wy: 55, vx: 0, vy: 5, life: 30, own: 'e', missile: true, angle: Math.PI },
+      label: 'Míssil inimigo', sub: 'missile=true'
+    },
+  ];
+
+  const cards = bullets.map(v => {
+    const c = makeCanvas(80, 110);
+    const ctx = c.getContext('2d');
+    // camY = 0, então wy é direto o screenY
+    drawBullet(ctx, v.b, 0);
+    return card(c, v.label, `<br>${v.sub}`);
+  });
+
+  section('💥  PROJÉTEIS', cards);
+}
+
+// ─── Pickups ──────────────────────────────────────────────────────────────────
+
+{
+  const hpCards = [0, 0.3, 0.6, 1].map(dmg => {
+    const c = makeCanvas(80, 80);
+    const ctx = c.getContext('2d');
+    drawHealthPack(ctx, 40, 40, dmg);
+    return card(c, 'Health Pack', `<br>dano ${Math.round(dmg * 100)}%`);
+  });
+
+  const armC = makeCanvas(80, 80);
+  drawArmamentPack(armC.getContext('2d'), 40, 40);
+  const armCard = card(armC, 'Armament Pack', '');
+
+  section('📦  PICKUPS', [...hpCards, armCard]);
+}
+
+// ─── Explosões ────────────────────────────────────────────────────────────────
+
+{
+  function renderExplosionFrame(big, progress) {
+    const c = makeCanvas(140, 140);
+    const ctx = c.getContext('2d');
+    const exp = createExplosion(70, 70, big);
+    const steps = Math.round(exp.max * progress);
+    const dt = 1;
+    for (let i = 0; i < steps; i++) updateExplosion(exp, dt);
+    drawExplosion(ctx, exp, 0);
+    return c;
+  }
+
+  const variants = [
+    { big: false, p: 0.2, label: 'Pequena 20%' },
+    { big: false, p: 0.5, label: 'Pequena 50%' },
+    { big: true,  p: 0.2, label: 'Grande 20%' },
+    { big: true,  p: 0.5, label: 'Grande 50%' },
+    { big: true,  p: 0.8, label: 'Grande 80%' },
+  ];
+
+  const cards = variants.map(v =>
+    card(renderExplosionFrame(v.big, v.p), 'Explosão', `<br>${v.label}`)
+  );
+
+  section('💣  EXPLOSÕES', cards);
+}
+</script>
+</body>
+</html>

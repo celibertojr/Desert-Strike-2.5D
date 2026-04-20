@@ -21,9 +21,9 @@
       <span>W <b id="wv">1</b></span>
       <span>SP <b id="spdtxt">50</b>%</span>
       <span id="lives">
-        <span class="heart" id="h1">&#10084;</span>
-        <span class="heart" id="h2">&#10084;</span>
-        <span class="heart" id="h3">&#10084;</span>
+        <span class="heart" id="h1">&#9829;</span>
+        <span class="heart" id="h2">&#9829;</span>
+        <span class="heart" id="h3">&#9829;</span>
       </span>
     </div>
 
@@ -39,6 +39,12 @@
     <!-- Controles touch -->
     <div id="joy-base" class="touch-ctrl"><div id="joy-stick"></div></div>
     <div id="btn-shoot" class="touch-ctrl">FIRE</div>
+
+    <!-- Indicador de armamento -->
+    <div id="weapon-hud" style="display:none">
+      <div id="wname">METRALHADORA</div>
+      <div id="wpips"></div>
+    </div>
 
     <!-- Mensagem de respawn -->
     <div id="respawn-msg"></div>
@@ -79,6 +85,6 @@
     &#8592; &#8594; mover &nbsp;|&nbsp; &#8593; acelerar &nbsp;|&nbsp; &#8595; frear &nbsp;|&nbsp; ESPA&Ccedil;O atirar &nbsp;|&nbsp; ESC pausar
   </div>
 
-  <script type="module" src="src/main.js"></script>
+  <script type="module" src="src/main.js?v=2"></script>
 </body>
 </html>
