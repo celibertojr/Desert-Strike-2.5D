@@ -11,7 +11,7 @@
 import {
   W, MAX_ENEMIES, MAX_TANKS, MAX_TWIN_TANKS, MAX_SOLDIERS,
   SPAWN_DIST, SPAWN_DIST_VARIANCE, SPAWN_INTERVAL_MIN, SPAWN_INTERVAL_MAX,
-  TANK_HP, TWIN_TANK_HP, SOLDIER_HP
+  TANK_HP, TWIN_TANK_HP, SOLDIER_HP, waveScaleFactor
 } from '../config.js';
 
 /**
@@ -59,8 +59,11 @@ export function trySpawn(state) {
   }
 
   state.lastSpawn = now;
-  // Intervalo aleatório para o próximo spawn
-  state.spawnInterval = SPAWN_INTERVAL_MIN + Math.random() * (SPAWN_INTERVAL_MAX - SPAWN_INTERVAL_MIN);
+  // Intervalo reduz com a wave: na wave 10 spawn é ~1.7x mais rápido
+  const factor = waveScaleFactor(state.wave);
+  const iMin = SPAWN_INTERVAL_MIN / factor;
+  const iMax = SPAWN_INTERVAL_MAX / factor;
+  state.spawnInterval = iMin + Math.random() * (iMax - iMin);
 }
 
 /** Cria um novo tanque */

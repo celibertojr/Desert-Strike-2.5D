@@ -16,7 +16,8 @@ import {
   HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
   SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, WAVE_KILLS,
-  DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE
+  DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE,
+  waveScaleFactor
 } from '../config.js';
 
 import { keys, joyState, btnState, clearInputs } from './Input.js';
@@ -590,14 +591,17 @@ export class Game {
   }
 
   _updateSoldier(e, ex, ey, dist, dt, s) {
+    const wf = waveScaleFactor(s.wave);
+    // Velocidade de movimento cresce 50% do fator de wave
+    const mv = 1 + (wf - 1) * 0.5;
     if (e.moveT <= 0) {
       e.moveT = 22 + Math.random() * 28;
       if (dist < 320) {
-        e.vx = (ex > 0 ? 1 : -1) * (0.5 + Math.random() * 0.45);
-        e.vy = ey / dist * 0.35;
+        e.vx = (ex > 0 ? 1 : -1) * (0.5 + Math.random() * 0.45) * mv;
+        e.vy = ey / dist * 0.35 * mv;
       } else {
-        e.vx = (Math.random() - 0.5) * 0.8;
-        e.vy = (Math.random() - 0.5) * 0.35;
+        e.vx = (Math.random() - 0.5) * 0.8 * mv;
+        e.vy = (Math.random() - 0.5) * 0.35 * mv;
       }
     }
     e.wx += e.vx * dt;
@@ -607,10 +611,14 @@ export class Game {
     e.wx = Math.max(12, Math.min(W - 12, e.wx));
 
     if (e.shootT <= 0 && dist < 320) {
-      e.shootT = 55 + Math.random() * 35;
+      // Cooldown de tiro reduz com a wave (divide pelo fator completo)
+      e.shootT = (55 + Math.random() * 35) / wf;
       const ba = Math.atan2(ex, -ey);
+      // Ponta do rifle: ~16px na direção de tiro
+      const rifleLen = 16;
       s.bullets.push({
-        wx: e.wx, wy: e.wy,
+        wx: e.wx + Math.sin(ba) * rifleLen,
+        wy: e.wy - Math.cos(ba) * rifleLen,
         vx: Math.sin(ba) * 4.5 + (Math.random() - 0.5),
         vy: -Math.cos(ba) * 4.5 + (Math.random() - 0.5),
         life: 60, own: 'e'
@@ -620,10 +628,12 @@ export class Game {
 
   _updateTank(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
+    const wf = waveScaleFactor(s.wave);
+    const mv = 1 + (wf - 1) * 0.5;
 
     if (e.moveT <= 0) {
       e.moveT = 70 + Math.random() * 60;
-      const sp = dist < 300 ? 0.45 : 0.25;
+      const sp = (dist < 300 ? 0.45 : 0.25) * mv;
       e.vx = Math.sin(e.angle) * sp;
       e.vy = -Math.cos(e.angle) * sp;
     }
@@ -632,9 +642,12 @@ export class Game {
     e.wx = Math.max(22, Math.min(W - 22, e.wx));
 
     if (e.shootT <= 0 && dist < 380) {
-      e.shootT = 80 + Math.random() * 40;
+      e.shootT = (80 + Math.random() * 40) / wf;
+      // Ponta do canhão: offset 62px na direção da torre (pivot y=96, tip ~y=225 na imagem 256×256, scale 122/256)
+      const cannonLen = 62;
       s.bullets.push({
-        wx: e.wx, wy: e.wy,
+        wx: e.wx + Math.sin(e.angle) * cannonLen,
+        wy: e.wy - Math.cos(e.angle) * cannonLen,
         vx: Math.sin(e.angle) * 5.2,
         vy: -Math.cos(e.angle) * 5.2,
         life: 68, own: 'e', big: true
@@ -644,10 +657,12 @@ export class Game {
 
   _updateTwinTank(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
+    const wf = waveScaleFactor(s.wave);
+    const mv = 1 + (wf - 1) * 0.5;
 
     if (e.moveT <= 0) {
       e.moveT = 85 + Math.random() * 70;
-      const sp = dist < 320 ? 0.4 : 0.22;
+      const sp = (dist < 320 ? 0.4 : 0.22) * mv;
       e.vx = Math.sin(e.angle) * sp;
       e.vy = -Math.cos(e.angle) * sp;
     }
@@ -656,7 +671,7 @@ export class Game {
     e.wx = Math.max(24, Math.min(W - 24, e.wx));
 
     if (e.shootT <= 0 && dist < 420) {
-      e.shootT = 95 + Math.random() * 45;
+      e.shootT = (95 + Math.random() * 45) / wf;
       // Dois tiros, um de cada canhao. Offsets do meta (tank2_parts_meta.txt):
       // cannon_left=(-11, 105), cannon_right=(10, 105) relativos ao pivo (128,100)
       // em imagem 256x256; escalamos p/ drawSize=128 (scale=0.5).

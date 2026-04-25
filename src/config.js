@@ -70,3 +70,14 @@ export const MAX_WEAPON_LEVEL = 5;
 
 // Detecção de toque
 export const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+/**
+ * Fator de escalonamento de dificuldade por wave.
+ * Wave 1 = 1.0 (base). Cresce 8% por wave, limitado em 2.2 (wave ~16).
+ *
+ * Uso: dividir cooldowns de tiro / spawn interval pelo fator (ficam menores)
+ *       multiplicar velocidades pelo fator (ficam maiores)
+ */
+export function waveScaleFactor(wave) {
+  return Math.min(1 + (wave - 1) * 0.08, 2.2);
+}
