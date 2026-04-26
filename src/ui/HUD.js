@@ -113,6 +113,16 @@ export function fillGameOverStats(state) {
   document.getElementById('fs').textContent = state.score;
   document.getElementById('fk').textContent = state.kills;
   document.getElementById('fw').textContent = state.wave;
+  document.getElementById('fdiff').textContent = state.difficultyLabel ?? 'NORMAL';
+}
+
+/**
+ * Atualiza o indicador de dificuldade no HUD durante o jogo.
+ * @param {string} label - Ex: 'FÁCIL', 'NORMAL', 'DIFÍCIL'
+ */
+export function setDifficultyDisplay(label) {
+  const el = document.getElementById('difftag');
+  if (el) el.textContent = label;
 }
 
 /**

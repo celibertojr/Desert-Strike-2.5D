@@ -17,15 +17,17 @@ import {
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
   SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, WAVE_KILLS,
   DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE,
-  waveScaleFactor
+  waveScaleFactor, DIFFICULTY_PRESETS
 } from '../config.js';
 
 import { keys, joyState, btnState, clearInputs } from './Input.js';
 import { playShot, playBoom, playIntroMusic, stopIntroMusic } from './Audio.js';
 
 import { drawTerrain } from '../systems/Terrain.js';
+
 import { drawStaticObjects } from '../systems/StaticObjects.js';
 import { trySpawn, createTank, createTwinTank, createSoldier } from '../systems/Spawner.js';
+import { acquireBullet, releaseBullet, resetBulletPool } from '../systems/Pool.js';
 
 import { drawHealthPack } from '../entities/HealthPack.js';
 import { drawArmamentPack } from '../entities/ArmamentPack.js';
@@ -38,15 +40,20 @@ import {
 
 import {
   updateLivesUI, updateHUD, showRespawnMsg,
-  showHUD, hideHUD, fillGameOverStats, fillPauseStats
+  showHUD, hideHUD, fillGameOverStats, fillPauseStats,
+  setDifficultyDisplay
 } from '../ui/HUD.js';
 import {
   setupModalButtons, showPauseMenu, hideAllModals,
   showGameOver, drawPausedOverlay, isConfirmOpen, cancelMainMenu
 } from '../ui/PauseMenu.js';
 import {
-  drawIntro, setBtnHover, isInsideStartBtn
+  drawIntro, setBtnHover, isInsideStartBtn,
+  getSelectedDifficulty, checkDifficultyClick, updateDifficultyHover
 } from '../ui/IntroScreen.js';
+import {
+  drawMap, handleMapClick, updateMapHover
+} from '../ui/MapScreen.js';
 
 const ENTITY_SPRITE_CONFIG = {
   soldier: {
@@ -109,15 +116,23 @@ export class Game {
 
   /** Inicia uma nova partida (reseta todo o estado) */
   start() {
+    // Lê dificuldade antes de criar o estado (usada em _nextHpPackInterval etc.)
+    this.difficultyKey = getSelectedDifficulty();
+    const diff = DIFFICULTY_PRESETS[this.difficultyKey];
+
+    resetBulletPool();
     stopIntroMusic();
     hideAllModals();
     showHUD();
+    setDifficultyDisplay(diff.label);
     document.getElementById('pause-btn').style.display = IS_TOUCH ? 'block' : 'none';
     document.getElementById('respawn-msg').style.display = 'none';
 
     this.gameState = 'playing';
     this.state = {
       score: 0, kills: 0, wave: 1,
+      difficulty: this.difficultyKey,
+      difficultyLabel: diff.label,
       camY: 500, scrollSpeed: 1.5,
       lives: PLAYER_LIVES,
       player: {
@@ -175,13 +190,13 @@ export class Game {
     this.canvas.focus();
   }
 
-  /** Volta à tela inicial (descarta o estado atual) */
+  /** Volta ao mapa de seleção de missões */
   goToMainMenu() {
     hideAllModals();
     hideHUD();
     document.getElementById('pause-btn').style.display = 'none';
     document.getElementById('respawn-msg').style.display = 'none';
-    this.gameState = 'intro';
+    this.gameState = 'map';
     this.state = null;
     playIntroMusic();
   }
@@ -196,13 +211,28 @@ export class Game {
     }
   }
 
-  /** Handler para clique na tela inicial */
+  /** Handler para clique — funciona na intro e no mapa */
   handleIntroClick(x, y) {
-    if (isInsideStartBtn(x, y)) this.start();
+    if (this.gameState === 'map') {
+      const phaseKey = handleMapClick(x, y);
+      if (phaseKey) this.start();
+      return;
+    }
+    // Intro: seleção de dificuldade ou ir para o mapa
+    if (checkDifficultyClick(x, y)) return;
+    if (isInsideStartBtn(x, y)) {
+      this.gameState = 'map';
+    }
   }
 
-  /** Atualiza hover do botão da intro (mouse move) */
+  /** Atualiza hover — funciona na intro e no mapa */
   updateIntroHover(x, y) {
+    if (this.gameState === 'map') {
+      const hasHover = updateMapHover(x, y);
+      this.canvas.style.cursor = hasHover ? 'pointer' : 'default';
+      return;
+    }
+    updateDifficultyHover(x, y);
     setBtnHover(isInsideStartBtn(x, y));
     this.canvas.style.cursor = isInsideStartBtn(x, y) ? 'pointer' : 'default';
   }
@@ -356,7 +386,8 @@ export class Game {
     this._updateBullets(s, dt);
     this._updateExplosions(s, dt);
 
-    s.wave = 1 + Math.floor(s.kills / WAVE_KILLS);
+    const diffPreset = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'];
+    s.wave = 1 + Math.floor(s.kills * diffPreset.waveSpeedScale / WAVE_KILLS);
     updateHUD(s);
   }
 
@@ -451,14 +482,14 @@ export class Game {
     playShot();
 
     for (const barrel of barrels) {
-      s.bullets.push({
+      s.bullets.push(acquireBullet({
         wx: p.wx + barrel.x,
         wy: p.wy + barrel.y,
         vx: p.vx * 0.18,
         vy: -11.5,
         life: 58,
         own: 'p'
-      });
+      }));
     }
   }
 
@@ -473,7 +504,7 @@ export class Game {
 
     if (p.weaponLevel === 4 && p.heavyShootT <= 0) {
       p.heavyShootT = 80;
-      s.bullets.push({
+      s.bullets.push(acquireBullet({
         wx: p.wx,
         wy: p.wy + 10,
         vx: p.vx * 0.12,
@@ -482,7 +513,7 @@ export class Game {
         own: 'p',
         heavyPlayerMissile: true,
         blastRadius: 125
-      });
+      }));
       return;
     }
 
@@ -495,7 +526,7 @@ export class Game {
   }
 
   _createPlayerWingMissile(player, offsetX) {
-    return {
+    return acquireBullet({
       wx: player.wx + offsetX,
       wy: player.wy - 8,
       vx: player.vx * 0.1 + (offsetX < 0 ? -0.35 : 0.35),
@@ -503,11 +534,11 @@ export class Game {
       life: 48,
       own: 'p',
       playerMissile: true
-    };
+    });
   }
 
   _createPlayerGuidedMissile(player, target) {
-    return {
+    return acquireBullet({
       wx: player.wx,
       wy: player.wy - 2,
       vx: player.vx * 0.08,
@@ -520,7 +551,7 @@ export class Game {
       playerMissile: true,
       guidedPlayerMissile: true,
       targetId: target
-    };
+    });
   }
 
   _cleanupOffscreenEnemies(s) {
@@ -616,13 +647,13 @@ export class Game {
       const ba = Math.atan2(ex, -ey);
       // Ponta do rifle: ~16px na direção de tiro
       const rifleLen = 16;
-      s.bullets.push({
+      s.bullets.push(acquireBullet({
         wx: e.wx + Math.sin(ba) * rifleLen,
         wy: e.wy - Math.cos(ba) * rifleLen,
         vx: Math.sin(ba) * 4.5 + (Math.random() - 0.5),
         vy: -Math.cos(ba) * 4.5 + (Math.random() - 0.5),
         life: 60, own: 'e'
-      });
+      }));
     }
   }
 
@@ -645,13 +676,13 @@ export class Game {
       e.shootT = (80 + Math.random() * 40) / wf;
       // Ponta do canhão: offset 62px na direção da torre (pivot y=96, tip ~y=225 na imagem 256×256, scale 122/256)
       const cannonLen = 62;
-      s.bullets.push({
+      s.bullets.push(acquireBullet({
         wx: e.wx + Math.sin(e.angle) * cannonLen,
         wy: e.wy - Math.cos(e.angle) * cannonLen,
         vx: Math.sin(e.angle) * 5.2,
         vy: -Math.cos(e.angle) * 5.2,
         life: 68, own: 'e', big: true
-      });
+      }));
     }
   }
 
@@ -690,7 +721,7 @@ export class Game {
         // entao a ponta no mundo e o offset rotacionado somado ao centro do tanque).
         const rx = c.ox * cos - c.oy * sin;
         const ry = c.ox * sin + c.oy * cos;
-        s.bullets.push({
+        s.bullets.push(acquireBullet({
           wx: e.wx + rx,
           wy: e.wy + ry,
           vx: Math.sin(e.angle) * 5.4,
@@ -698,7 +729,7 @@ export class Game {
           life: 70,
           own: 'e',
           big: true
-        });
+        }));
       }
     }
   }
@@ -721,6 +752,7 @@ export class Game {
         if (b.missile) {
           s.exps.push(createExplosion(b.wx, b.wy, false));
         }
+        releaseBullet(b);
         s.bullets.splice(i, 1);
         continue;
       }
@@ -730,6 +762,7 @@ export class Game {
         const pack = s.hpPacks[j];
         if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
           pack.hp--;
+          releaseBullet(b);
           s.bullets.splice(i, 1);
           if (pack.hp <= 0) {
             s.exps.push(createExplosion(pack.wx, pack.wy, false));
@@ -748,11 +781,13 @@ export class Game {
           if (Math.hypot(b.wx - e.wx, b.wy - e.wy) < r) {
             if (b.heavyPlayerMissile) {
               this._detonateHeavyMissile(b, s);
+              releaseBullet(b);
               s.bullets.splice(i, 1);
               break;
             }
             e.hp--;
             e.blinkT = 10;
+            releaseBullet(b);
             s.bullets.splice(i, 1);
             if (e.hp <= 0) {
               s.exps.push(createExplosion(e.wx, e.wy, e.type !== 'soldier'));
@@ -767,9 +802,12 @@ export class Game {
         // Colisão bala-inimiga × jogador
         const hitRadius = b.missile ? 28 : 24;
         if (p.blinkT <= 0 && Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius) {
-          p.hp -= b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
+          const dmgScale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].damageScale;
+          const rawDmg = b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
+          p.hp -= rawDmg * dmgScale;
           p.weaponLevel = Math.max(0, p.weaponLevel - 1);
           p.blinkT = 30;
+          releaseBullet(b);
           s.bullets.splice(i, 1);
           s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
 
@@ -862,6 +900,7 @@ export class Game {
     p.wy = s.camY + p.screenY;
     p.wx = 350;
     // Remove balas inimigas para dar um respiro ao jogador
+    for (const b of s.bullets) { if (b.own === 'e') releaseBullet(b); }
     s.bullets = s.bullets.filter(b => b.own !== 'e');
     showRespawnMsg(s.lives);
   }
@@ -894,7 +933,8 @@ export class Game {
   }
 
   _nextHpPackInterval() {
-    return HP_PACK_SPAWN_MIN + Math.random() * (HP_PACK_SPAWN_MAX - HP_PACK_SPAWN_MIN);
+    const scale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].pickupScale;
+    return (HP_PACK_SPAWN_MIN + Math.random() * (HP_PACK_SPAWN_MAX - HP_PACK_SPAWN_MIN)) * scale;
   }
 
   _trySpawnArmamentPack(s) {
@@ -912,7 +952,8 @@ export class Game {
   }
 
   _nextArmamentPackInterval() {
-    return ARMAMENT_PACK_SPAWN_MIN + Math.random() * (ARMAMENT_PACK_SPAWN_MAX - ARMAMENT_PACK_SPAWN_MIN);
+    const scale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].pickupScale;
+    return (ARMAMENT_PACK_SPAWN_MIN + Math.random() * (ARMAMENT_PACK_SPAWN_MAX - ARMAMENT_PACK_SPAWN_MIN)) * scale;
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1076,6 +1117,8 @@ export class Game {
 
     if (this.gameState === 'intro') {
       drawIntro(ctx, ts);
+    } else if (this.gameState === 'map') {
+      drawMap(ctx, ts);
     } else if (this.gameState === 'playing') {
       if (!this.state.over) {
         this.update(dt);

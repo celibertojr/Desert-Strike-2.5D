@@ -48,17 +48,19 @@ export function setupInput(canvas, callbacks) {
     keys[e.key] = false;
   });
 
-  // ── Mouse (tela inicial) ─────────────────────────
+  // ── Mouse (tela inicial e mapa) ──────────────────
   canvas.addEventListener('click', e => {
     canvas.focus();
-    if (getGameState() === 'intro') {
+    const st = getGameState();
+    if (st === 'intro' || st === 'map') {
       const p = screenToCanvas(canvas, e.clientX, e.clientY);
       onIntroClick(p.x, p.y);
     }
   });
 
   canvas.addEventListener('touchstart', e => {
-    if (getGameState() !== 'intro') return;
+    const st = getGameState();
+    if (st !== 'intro' && st !== 'map') return;
     e.preventDefault();
     const t = e.touches[0];
     const p = screenToCanvas(canvas, t.clientX, t.clientY);

@@ -9,11 +9,22 @@ import { drawPlane } from '../entities/Plane.js';
 // Posição do botão "Começar" (coordenadas internas do canvas)
 export const START_BTN = { x: W / 2 - 90, y: 300, w: 180, h: 48 };
 
-// Estado persistente da animação
+// Botões de seleção de dificuldade
+const DIFF_BTN_Y = 242;
+const DIFF_BTN_H = 24;
+const DIFF_BTNS = [
+  { key: 'facil',   label: 'FÁCIL',   x: 219, w: 82 },
+  { key: 'normal',  label: 'NORMAL',  x: 309, w: 82 },
+  { key: 'dificil', label: 'DIFÍCIL', x: 399, w: 82 },
+];
+
+// Estado persistente da animação e seleção
 const state = {
   angle: 0,
   planeY: H + 60,
-  btnHover: false
+  btnHover: false,
+  selectedDifficulty: 'normal',
+  hoveredDifficulty: null,
 };
 
 /**
@@ -28,6 +39,7 @@ export function drawIntro(ctx, ts) {
   drawFlyingPlane(ctx, ts);
   drawTitle(ctx);
   drawLivesIndicator(ctx);
+  drawDifficultyButtons(ctx);
   drawStartButton(ctx);
   drawControlsHint(ctx);
 }
@@ -41,6 +53,38 @@ export function setBtnHover(hovering) {
 export function isInsideStartBtn(x, y) {
   return x >= START_BTN.x && x <= START_BTN.x + START_BTN.w
       && y >= START_BTN.y && y <= START_BTN.y + START_BTN.h;
+}
+
+/** Retorna a chave da dificuldade selecionada ('facil' | 'normal' | 'dificil') */
+export function getSelectedDifficulty() {
+  return state.selectedDifficulty;
+}
+
+/**
+ * Tenta registrar clique em botão de dificuldade.
+ * @returns {boolean} true se um botão foi clicado
+ */
+export function checkDifficultyClick(x, y) {
+  for (const btn of DIFF_BTNS) {
+    if (x >= btn.x && x <= btn.x + btn.w
+        && y >= DIFF_BTN_Y && y <= DIFF_BTN_Y + DIFF_BTN_H) {
+      state.selectedDifficulty = btn.key;
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Atualiza hover sobre os botões de dificuldade */
+export function updateDifficultyHover(x, y) {
+  state.hoveredDifficulty = null;
+  for (const btn of DIFF_BTNS) {
+    if (x >= btn.x && x <= btn.x + btn.w
+        && y >= DIFF_BTN_Y && y <= DIFF_BTN_Y + DIFF_BTN_H) {
+      state.hoveredDifficulty = btn.key;
+      break;
+    }
+  }
 }
 
 function drawSky(ctx) {
@@ -169,6 +213,50 @@ function drawStartButton(ctx) {
   ctx.font = 'bold 20px monospace';
   ctx.textAlign = 'center';
   ctx.fillText('\u25BA  COMEÇAR', W / 2, START_BTN.y + 31);
+
+  ctx.restore();
+}
+
+function drawDifficultyButtons(ctx) {
+  ctx.save();
+  ctx.textAlign = 'center';
+
+  // Label da seção
+  ctx.font = '10px monospace';
+  ctx.fillStyle = 'rgba(200,200,200,0.55)';
+  ctx.fillText('DIFICULDADE', W / 2, DIFF_BTN_Y - 8);
+
+  for (const btn of DIFF_BTNS) {
+    const sel = state.selectedDifficulty === btn.key;
+    const hov = state.hoveredDifficulty === btn.key;
+
+    // Cor de fundo conforme seleção e dificuldade
+    let bg;
+    if (sel) {
+      bg = btn.key === 'facil' ? '#2a7a2a'
+         : btn.key === 'dificil' ? '#7a2020'
+         : '#5a5200';
+    } else {
+      bg = hov ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.45)';
+    }
+
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, DIFF_BTN_Y, btn.w, DIFF_BTN_H, 4);
+    ctx.fill();
+
+    // Borda
+    ctx.strokeStyle = sel ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, DIFF_BTN_Y, btn.w, DIFF_BTN_H, 4);
+    ctx.stroke();
+
+    // Texto
+    ctx.font = `bold 11px monospace`;
+    ctx.fillStyle = sel ? '#fff' : 'rgba(190,190,190,0.75)';
+    ctx.fillText(btn.label, btn.x + btn.w / 2, DIFF_BTN_Y + 16);
+  }
 
   ctx.restore();
 }

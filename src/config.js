@@ -50,7 +50,7 @@ export const OBJECT_GRID_Y = 90;
 export const SCORE_TANK = 200;
 export const SCORE_TWIN_TANK = 350;
 export const SCORE_SOLDIER = 100;
-export const WAVE_KILLS = 5;              // Kills para subir 1 wave
+export const WAVE_KILLS = 8;              // Kills para subir 1 wave
 
 // HP dos inimigos
 export const TANK_HP = 3;
@@ -72,12 +72,42 @@ export const MAX_WEAPON_LEVEL = 5;
 export const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
 /**
+ * Presets de dificuldade selecionados na tela inicial.
+ *   damageScale   — multiplicador do dano que inimigos causam ao jogador
+ *   waveSpeedScale — multiplicador da velocidade de progressão de waves
+ *                    (< 1 = waves sobem mais devagar; > 1 = mais rápido)
+ *   pickupScale   — multiplicador dos intervalos entre pickups
+ *                    (< 1 = pickups mais frequentes; > 1 = menos frequentes)
+ */
+export const DIFFICULTY_PRESETS = {
+  facil: {
+    label: 'FÁCIL',
+    damageScale: 0.6,
+    waveSpeedScale: 0.7,
+    pickupScale: 0.65,
+  },
+  normal: {
+    label: 'NORMAL',
+    damageScale: 1.0,
+    waveSpeedScale: 1.0,
+    pickupScale: 1.0,
+  },
+  dificil: {
+    label: 'DIFÍCIL',
+    damageScale: 1.5,
+    waveSpeedScale: 1.35,
+    pickupScale: 1.55,
+  },
+};
+
+/**
  * Fator de escalonamento de dificuldade por wave.
- * Wave 1 = 1.0 (base). Cresce 8% por wave, limitado em 2.2 (wave ~16).
+ * Wave 1 = 1.0. Cresce 5% por wave, cap em 2.5 (~wave 31).
+ * Curva mais suave que a anterior (+8%, cap 2.2 na wave ~16).
  *
  * Uso: dividir cooldowns de tiro / spawn interval pelo fator (ficam menores)
  *       multiplicar velocidades pelo fator (ficam maiores)
  */
 export function waveScaleFactor(wave) {
-  return Math.min(1 + (wave - 1) * 0.08, 2.2);
+  return Math.min(1 + (wave - 1) * 0.05, 2.5);
 }

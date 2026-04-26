@@ -22,9 +22,10 @@ setupInput(canvas, {
   getGameState: () => game.getGameState()
 });
 
-// Hover do botão da tela inicial (apenas desktop)
+// Hover da tela inicial e do mapa (apenas desktop)
 canvas.addEventListener('mousemove', e => {
-  if (game.getGameState() !== 'intro') return;
+  const st = game.getGameState();
+  if (st !== 'intro' && st !== 'map') return;
   const p = screenToCanvas(canvas, e.clientX, e.clientY);
   game.updateIntroHover(p.x, p.y);
 });
