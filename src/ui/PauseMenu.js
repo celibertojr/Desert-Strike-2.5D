@@ -21,6 +21,10 @@ export function setupModalButtons(callbacks) {
   // Modal de Game Over
   document.getElementById('btn-replay').addEventListener('click', onReplay);
   document.getElementById('btn-over-menu').addEventListener('click', onToMainMenu);
+
+  // Modal de missão concluída
+  document.getElementById('btn-win-replay').addEventListener('click', onReplay);
+  document.getElementById('btn-win-menu').addEventListener('click', onToMainMenu);
 }
 
 export function showPauseMenu() {
@@ -53,10 +57,19 @@ export function hideGameOver() {
   document.getElementById('over').style.display = 'none';
 }
 
+export function showMissionComplete() {
+  document.getElementById('win').style.display = 'block';
+}
+
+export function hideMissionComplete() {
+  document.getElementById('win').style.display = 'none';
+}
+
 export function hideAllModals() {
   hidePauseMenu();
   hideConfirmModal();
   hideGameOver();
+  hideMissionComplete();
 }
 
 /** True se o modal de confirmação está aberto */

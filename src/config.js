@@ -51,11 +51,15 @@ export const SCORE_TANK = 200;
 export const SCORE_TWIN_TANK = 350;
 export const SCORE_SOLDIER = 100;
 export const WAVE_KILLS = 8;              // Kills para subir 1 wave
+export const PHASE_1_KILL_TARGET = 22;
+export const BOSS_TANK_SIZE_SCALE = 2;
+export const SCORE_BOSS_TANK = 1500;
 
 // HP dos inimigos
 export const TANK_HP = 3;
 export const TWIN_TANK_HP = 5;
 export const SOLDIER_HP = 1;
+export const BOSS_TANK_HP = TANK_HP * 5;
 
 // Dano nas balas
 export const DAMAGE_SOLDIER_BULLET = 9;

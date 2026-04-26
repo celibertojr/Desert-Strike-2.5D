@@ -3,9 +3,11 @@
  *
  * Estados possíveis (gameState):
  *   - 'intro':   tela inicial
+ *   - 'map':     seleção de missão
  *   - 'playing': jogo em andamento
  *   - 'paused':  jogo pausado
  *   - 'over':    tela de game over
+ *   - 'won':     missão concluída
  */
 
 import {
@@ -15,8 +17,9 @@ import {
   SCROLL_MIN, SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
   HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
-  SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, WAVE_KILLS,
+  SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, SCORE_BOSS_TANK, WAVE_KILLS,
   DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE,
+  PHASE_1_KILL_TARGET, BOSS_TANK_HP, BOSS_TANK_SIZE_SCALE,
   waveScaleFactor, DIFFICULTY_PRESETS
 } from '../config.js';
 
@@ -31,6 +34,7 @@ import { acquireBullet, releaseBullet, resetBulletPool } from '../systems/Pool.j
 
 import { drawHealthPack } from '../entities/HealthPack.js';
 import { drawArmamentPack } from '../entities/ArmamentPack.js';
+import { drawHostage } from '../entities/Hostage.js';
 import { drawPlane } from '../entities/Plane.js';
 import { drawSoldier, drawPixelSoldier } from '../entities/Soldier.js';
 import { drawBullet } from '../entities/Bullet.js';
@@ -41,18 +45,19 @@ import {
 import {
   updateLivesUI, updateHUD, showRespawnMsg,
   showHUD, hideHUD, fillGameOverStats, fillPauseStats,
-  setDifficultyDisplay
+  fillMissionCompleteStats, setDifficultyDisplay
 } from '../ui/HUD.js';
 import {
   setupModalButtons, showPauseMenu, hideAllModals,
-  showGameOver, drawPausedOverlay, isConfirmOpen, cancelMainMenu
+  showGameOver, showMissionComplete,
+  drawPausedOverlay, isConfirmOpen, cancelMainMenu
 } from '../ui/PauseMenu.js';
 import {
   drawIntro, setBtnHover, isInsideStartBtn,
   getSelectedDifficulty, checkDifficultyClick, updateDifficultyHover
 } from '../ui/IntroScreen.js';
 import {
-  drawMap, handleMapClick, updateMapHover
+  drawMap, handleMapClick, updateMapHover, progress
 } from '../ui/MapScreen.js';
 
 const ENTITY_SPRITE_CONFIG = {
@@ -110,13 +115,14 @@ export class Game {
     setupModalButtons({
       onResume: () => this.resume(),
       onToMainMenu: () => this.goToMainMenu(),
-      onReplay: () => this.start()
+      onReplay: () => this.start(this.phaseKey ?? 'saara')
     });
   }
 
   /** Inicia uma nova partida (reseta todo o estado) */
-  start() {
+  start(phaseKey = 'saara') {
     // Lê dificuldade antes de criar o estado (usada em _nextHpPackInterval etc.)
+    this.phaseKey = phaseKey;
     this.difficultyKey = getSelectedDifficulty();
     const diff = DIFFICULTY_PRESETS[this.difficultyKey];
 
@@ -149,6 +155,7 @@ export class Game {
       enemies: [],
       hpPacks: [],
       armamentPacks: [],
+      hostages: [],
       exps: [],
       lastSpawn: 0,
       spawnInterval: 1000,
@@ -156,6 +163,15 @@ export class Game {
       hpPackSpawnInterval: this._nextHpPackInterval(),
       lastArmamentPackSpawn: 0,
       armamentPackSpawnInterval: this._nextArmamentPackInterval(),
+      phase: {
+        key: phaseKey,
+        label: 'SAARA',
+        killTarget: PHASE_1_KILL_TARGET,
+        bossSpawned: false,
+        bossDefeated: false,
+        rescueAvailable: false,
+        complete: false
+      },
       tick: 0,
       over: false
     };
@@ -215,7 +231,7 @@ export class Game {
   handleIntroClick(x, y) {
     if (this.gameState === 'map') {
       const phaseKey = handleMapClick(x, y);
-      if (phaseKey) this.start();
+      if (phaseKey) this.start(phaseKey);
       return;
     }
     // Intro: seleção de dificuldade ou ir para o mapa
@@ -299,7 +315,7 @@ export class Game {
     return true;
   }
 
-  _drawTankComposite(x, y, angle) {
+  _drawTankComposite(x, y, angle, sizeScale = 1) {
     const sprite = this.entitySprites?.tank;
     if (!sprite?.baseImg?.complete || !sprite.baseImg.naturalWidth) {
       return this._drawEntitySprite('tank', x, y - 2);
@@ -309,7 +325,7 @@ export class Game {
     }
 
     const ctx = this.ctx;
-    const drawSize = 122;
+    const drawSize = 122 * sizeScale;
     const scale = drawSize / 256;
     const pivotX = 128 * scale;
     const pivotY = 96 * scale;
@@ -372,12 +388,17 @@ export class Game {
     this._updatePlayerSpeed(p, dt);
     this._updatePlayerPosition(p, s, dt);
     this._updatePlayerShoot(p, s, dt);
+    this._updatePhaseProgress(s);
     this._trySpawnHpPack(s);
     this._trySpawnArmamentPack(s);
 
-    trySpawn(s);
+    if (!s.phase.bossSpawned && !s.phase.complete) {
+      trySpawn(s);
+    }
     this._updateHpPacks(s);
     this._updateArmamentPacks(s);
+    this._updateHostages(s);
+    if (s.phase.complete) return;
     this._cleanupOffscreenEnemies(s);
     this._cleanupOffscreenHpPacks(s);
     this._cleanupOffscreenArmamentPacks(s);
@@ -389,6 +410,12 @@ export class Game {
     const diffPreset = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'];
     s.wave = 1 + Math.floor(s.kills * diffPreset.waveSpeedScale / WAVE_KILLS);
     updateHUD(s);
+  }
+
+  _updatePhaseProgress(s) {
+    if (!s.phase.bossSpawned && s.kills >= s.phase.killTarget) {
+      this._spawnBossTank(s);
+    }
   }
 
   _updatePlayerSpeed(p, dt) {
@@ -591,6 +618,8 @@ export class Game {
 
       if (e.type === 'soldier') {
         this._updateSoldier(e, ex, ey, dist, dt, s);
+      } else if (e.type === 'bossTank') {
+        this._updateBossTank(e, ex, ey, dist, dt, s);
       } else if (e.type === 'twinTank') {
         this._updateTwinTank(e, ex, ey, dist, dt, s);
       } else {
@@ -617,6 +646,19 @@ export class Game {
       if (Math.hypot(pack.wx - p.wx, pack.wy - p.wy) < 28) {
         p.weaponLevel = Math.min(MAX_WEAPON_LEVEL, p.weaponLevel + 1);
         s.armamentPacks.splice(i, 1);
+      }
+    }
+  }
+
+  _updateHostages(s) {
+    const p = s.player;
+    for (let i = s.hostages.length - 1; i >= 0; i--) {
+      const hostage = s.hostages[i];
+      hostage.wave = (hostage.wave || 0) + 0.08;
+      if (Math.hypot(hostage.wx - p.wx, hostage.wy - p.wy) < 34) {
+        s.hostages.splice(i, 1);
+        s.phase.complete = true;
+        this._completeMission();
       }
     }
   }
@@ -734,6 +776,57 @@ export class Game {
     }
   }
 
+  _spawnBossTank(s) {
+    s.phase.bossSpawned = true;
+    s.enemies.length = 0;
+    for (const bullet of s.bullets) {
+      if (bullet.own === 'e') releaseBullet(bullet);
+    }
+    s.bullets = s.bullets.filter(bullet => bullet.own !== 'e');
+    const spawnScreenY = 110;
+    s.enemies.push({
+      type: 'bossTank',
+      wx: s.player.wx,
+      wy: s.camY + spawnScreenY,
+      hp: BOSS_TANK_HP,
+      maxHp: BOSS_TANK_HP,
+      angle: Math.PI,
+      vx: 0,
+      vy: 0,
+      moveT: 0,
+      shootT: 25,
+      blinkT: 0,
+      dir: 1,
+      legPhase: 0,
+      lockScreenY: spawnScreenY,
+      sizeScale: BOSS_TANK_SIZE_SCALE
+    });
+  }
+
+  _updateBossTank(e, ex, ey, dist, dt, s) {
+    e.angle = Math.atan2(ex, -ey);
+
+    const targetX = Math.max(90, Math.min(W - 90, s.player.wx));
+    e.wx += (targetX - e.wx) * 0.035 * dt;
+
+    const targetWy = s.camY + e.lockScreenY;
+    e.wy += (targetWy - e.wy) * 0.14 * dt;
+
+    if (e.shootT <= 0) {
+      e.shootT = 42;
+      const cannonLen = 110;
+      s.bullets.push(acquireBullet({
+        wx: e.wx + Math.sin(e.angle) * cannonLen,
+        wy: e.wy - Math.cos(e.angle) * cannonLen,
+        vx: Math.sin(e.angle) * 5.8,
+        vy: -Math.cos(e.angle) * 5.8,
+        life: 82,
+        own: 'e',
+        big: true
+      }));
+    }
+  }
+
   _updateBullets(s, dt) {
     const p = s.player;
     for (let i = s.bullets.length - 1; i >= 0; i--) {
@@ -792,7 +885,14 @@ export class Game {
             if (e.hp <= 0) {
               s.exps.push(createExplosion(e.wx, e.wy, e.type !== 'soldier'));
               s.score += this._getEnemyScore(e);
-              s.kills++;
+              if (e.type !== 'bossTank') {
+                s.kills++;
+              }
+              if (e.type === 'bossTank') {
+                s.phase.bossDefeated = true;
+                s.phase.rescueAvailable = true;
+                this._spawnHostageRescue(s, e.wx, e.wy);
+              }
               s.enemies.splice(j, 1);
             }
             break;
@@ -863,12 +963,30 @@ export class Game {
     for (let j = s.enemies.length - 1; j >= 0; j--) {
       const enemy = s.enemies[j];
       if (Math.hypot(enemy.wx - b.wx, enemy.wy - b.wy) <= (b.blastRadius || 125)) {
+        if (enemy.type === 'bossTank') {
+          enemy.hp -= 3;
+          enemy.blinkT = 12;
+          if (enemy.hp > 0) continue;
+          s.phase.bossDefeated = true;
+          s.phase.rescueAvailable = true;
+          this._spawnHostageRescue(s, enemy.wx, enemy.wy);
+        }
         s.exps.push(createExplosion(enemy.wx, enemy.wy, enemy.type !== 'soldier'));
         s.score += this._getEnemyScore(enemy);
-        s.kills++;
+        if (enemy.type !== 'bossTank') {
+          s.kills++;
+        }
         s.enemies.splice(j, 1);
       }
     }
+  }
+
+  _spawnHostageRescue(s, wx, wy) {
+    s.hostages = [{
+      wx,
+      wy: s.camY + 150,
+      wave: 0
+    }];
   }
 
   _handlePlayerDeath() {
@@ -885,6 +1003,18 @@ export class Game {
     } else {
       this._respawnPlayer();
     }
+  }
+
+  _completeMission() {
+    const s = this.state;
+    if (!progress.completed.includes(s.phase.key)) {
+      progress.completed.push(s.phase.key);
+    }
+    fillMissionCompleteStats(s);
+    hideHUD();
+    document.getElementById('pause-btn').style.display = 'none';
+    this.gameState = 'won';
+    showMissionComplete();
   }
 
   _respawnPlayer() {
@@ -920,6 +1050,7 @@ export class Game {
   }
 
   _trySpawnHpPack(s) {
+    if (s.phase.bossSpawned || s.phase.complete) return;
     const now = performance.now();
     if (now - s.lastHpPackSpawn < s.hpPackSpawnInterval) return;
     if (s.hpPacks.length >= 1) return;
@@ -938,6 +1069,7 @@ export class Game {
   }
 
   _trySpawnArmamentPack(s) {
+    if (s.phase.bossSpawned || s.phase.complete) return;
     const now = performance.now();
     if (now - s.lastArmamentPackSpawn < s.armamentPackSpawnInterval) return;
     if (s.armamentPacks.length >= 1) return;
@@ -982,7 +1114,9 @@ export class Game {
         ctx.restore();
         continue;
       }
-      if (e.type === 'tank') {
+      if (e.type === 'bossTank') {
+        this._drawTankComposite(sx, sy, e.angle, e.sizeScale ?? BOSS_TANK_SIZE_SCALE);
+      } else if (e.type === 'tank') {
         this._drawTankComposite(sx, sy, e.angle);
       } else if (e.type === 'twinTank') {
         this._drawTwinTankComposite(sx, sy, e.angle);
@@ -1000,13 +1134,16 @@ export class Game {
       }
 
       // Barra de HP do tanque
-      if (e.type === 'tank' || e.type === 'twinTank') {
-        const maxHp = e.type === 'twinTank' ? 5 : 3;
+      if (e.type === 'tank' || e.type === 'twinTank' || e.type === 'bossTank') {
+        const maxHp = e.type === 'bossTank' ? (e.maxHp ?? BOSS_TANK_HP) : (e.type === 'twinTank' ? 5 : 3);
+        const barWidth = e.type === 'bossTank' ? 88 : 34;
+        const barX = sx - barWidth / 2;
+        const barY = e.type === 'bossTank' ? sy - 86 : sy - 46;
         if (e.hp < maxHp) {
           ctx.fillStyle = 'rgba(0,0,0,0.5)';
-          ctx.fillRect(sx - 17, sy - 46, 34, 5);
-          ctx.fillStyle = e.type === 'twinTank' ? '#fd7' : '#4f4';
-          ctx.fillRect(sx - 17, sy - 46, 34 * (e.hp / maxHp), 5);
+          ctx.fillRect(barX, barY, barWidth, 6);
+          ctx.fillStyle = e.type === 'bossTank' ? '#f66' : (e.type === 'twinTank' ? '#fd7' : '#4f4');
+          ctx.fillRect(barX, barY, barWidth * (e.hp / maxHp), 6);
         }
       }
       ctx.restore();
@@ -1043,10 +1180,17 @@ export class Game {
       ctx.restore();
     }
 
+    for (const hostage of s.hostages) {
+      const sy = hostage.wy - camY;
+      if (sy < -80 || sy > H + 80) continue;
+      drawHostage(ctx, hostage.wx, sy, hostage.wave || 0);
+    }
+
     // Explosões
     for (const e of s.exps) drawExplosion(ctx, e, camY);
 
     this._drawSpeedLines(s.player.speed);
+    this._drawPhaseBanner(s);
 
     // Avião do jogador (pisca quando invencível)
     const p = s.player;
@@ -1076,13 +1220,41 @@ export class Game {
   }
 
   _getEnemyRadius(enemy) {
+    if (enemy.type === 'bossTank') return 42;
     return enemy.type === 'soldier' ? 13 : 21;
   }
 
   _getEnemyScore(enemy) {
+    if (enemy.type === 'bossTank') return SCORE_BOSS_TANK;
     if (enemy.type === 'twinTank') return SCORE_TWIN_TANK;
     if (enemy.type === 'tank') return SCORE_TANK;
     return SCORE_SOLDIER;
+  }
+
+  _drawPhaseBanner(s) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px monospace';
+
+    let text = `SAARA ${Math.min(s.kills, s.phase.killTarget)}/${s.phase.killTarget}`;
+    let fill = 'rgba(255, 220, 120, 0.88)';
+
+    if (s.phase.bossSpawned && !s.phase.bossDefeated) {
+      text = 'CHEFE: SUPER TANQUE';
+      fill = 'rgba(255, 120, 120, 0.95)';
+    } else if (s.phase.rescueAvailable && !s.phase.complete) {
+      text = 'RESGATE O PRISIONEIRO';
+      fill = 'rgba(150, 255, 180, 0.95)';
+    }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.46)';
+    ctx.beginPath();
+    ctx.roundRect(W / 2 - 96, 6, 192, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = fill;
+    ctx.fillText(text, W / 2, 21);
+    ctx.restore();
   }
 
   _findNearestEnemy(s, wx, wy) {
@@ -1134,6 +1306,8 @@ export class Game {
     } else if (this.gameState === 'paused') {
       this.render();
       drawPausedOverlay(ctx, W, H);
+    } else if (this.gameState === 'won') {
+      this.render();
     } else if (this.gameState === 'over') {
       this.render();
     }
