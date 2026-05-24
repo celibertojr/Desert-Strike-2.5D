@@ -456,6 +456,12 @@ export class Game {
     s.camY -= scrollStep;
     p.wy -= scrollStep;
 
+    // Inimigos acoplados 50% à câmera: passam mais devagar quando jogador freia
+    // Boss excluído: tem lockScreenY próprio
+    for (const e of s.enemies) {
+      if (e.type !== 'bossTank') e.wy -= scrollStep * 0.5;
+    }
+
     // O piso de velocidade ainda leva o aviao ate o fundo util da tela.
     const targetScreenY = this._getPlayerScreenYForSpeed(p.speed);
     p.screenY += (targetScreenY - p.screenY) * 0.025 * dt;
@@ -868,17 +874,32 @@ export class Game {
         continue;
       }
 
-      for (let j = s.hpPacks.length - 1; j >= 0; j--) {
-        if (b.own !== 'p') break;
-        const pack = s.hpPacks[j];
-        if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
-          pack.hp--;
-          this._removeBulletAt(s, i, b);
-          if (pack.hp <= 0) {
-            s.exps.push(createExplosion(pack.wx, pack.wy, false));
-            s.hpPacks.splice(j, 1);
+      if (b.own === 'p') {
+        for (let j = s.hpPacks.length - 1; j >= 0; j--) {
+          const pack = s.hpPacks[j];
+          if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
+            pack.hp--;
+            this._removeBulletAt(s, i, b);
+            if (pack.hp <= 0) {
+              s.exps.push(createExplosion(pack.wx, pack.wy, false));
+              s.hpPacks.splice(j, 1);
+            }
+            break;
           }
-          break;
+        }
+        if (s.bullets[i] !== b) continue;
+
+        for (let j = s.armamentPacks.length - 1; j >= 0; j--) {
+          const pack = s.armamentPacks[j];
+          if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
+            pack.hp--;
+            this._removeBulletAt(s, i, b);
+            if (pack.hp <= 0) {
+              s.exps.push(createExplosion(pack.wx, pack.wy, false));
+              s.armamentPacks.splice(j, 1);
+            }
+            break;
+          }
         }
       }
       if (s.bullets[i] !== b) continue;
@@ -1087,7 +1108,7 @@ export class Game {
     const margin = 70;
     const wx = margin + Math.random() * (W - margin * 2);
     const wy = s.camY - 560 - Math.random() * 260;
-    s.hpPacks.push({ wx, wy, hp: HP_PACK_HP });
+    s.hpPacks.push({ wx, wy, hp: 1 });
     s.lastHpPackSpawn = now;
     s.hpPackSpawnInterval = this._nextHpPackInterval();
   }
@@ -1107,7 +1128,7 @@ export class Game {
     const margin = 70;
     const wx = margin + Math.random() * (W - margin * 2);
     const wy = s.camY - 620 - Math.random() * 260;
-    s.armamentPacks.push({ wx, wy });
+    s.armamentPacks.push({ wx, wy, hp: 1 });
     s.lastArmamentPackSpawn = now;
     s.armamentPackSpawnInterval = this._nextArmamentPackInterval();
   }
