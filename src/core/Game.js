@@ -456,10 +456,13 @@ export class Game {
     s.camY -= scrollStep;
     p.wy -= scrollStep;
 
-    // Inimigos acoplados 50% à câmera: freiam e revertem com o jogador
+    // Inimigos e pickups acoplados 50% à câmera: freiam e revertem com o jogador
+    // Boss excluído: tem lockScreenY próprio que já o ancora à câmera
     for (const e of s.enemies) {
-      e.wy -= scrollStep * 0.5;
+      if (e.type !== 'bossTank') e.wy -= scrollStep * 0.5;
     }
+    for (const pk of s.hpPacks)        pk.wy -= scrollStep * 0.5;
+    for (const pk of s.armamentPacks)  pk.wy -= scrollStep * 0.5;
 
     // O piso de velocidade ainda leva o aviao ate o fundo util da tela.
     const targetScreenY = this._getPlayerScreenYForSpeed(p.speed);
@@ -908,19 +911,25 @@ export class Game {
       } else {
         // Colisão bala-inimiga × jogador
         const hitRadius = b.missile ? 28 : 24;
-        if (p.blinkT <= 0 && Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius
-            && this.difficultyKey !== 'god') {
-          const dmgScale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].damageScale;
-          const rawDmg = b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
-          p.hp -= rawDmg * dmgScale;
-          p.weaponLevel = Math.max(0, p.weaponLevel - 1);
-          p.blinkT = 30;
-          this._removeBulletAt(s, i, b);
-          s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
+        if (Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius) {
+          if (this.difficultyKey === 'god') {
+            // God mode: bala some sem causar dano
+            this._removeBulletAt(s, i, b);
+            continue;
+          }
+          if (p.blinkT <= 0) {
+            const dmgScale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].damageScale;
+            const rawDmg = b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
+            p.hp -= rawDmg * dmgScale;
+            p.weaponLevel = Math.max(0, p.weaponLevel - 1);
+            p.blinkT = 30;
+            this._removeBulletAt(s, i, b);
+            s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
 
-          if (p.hp <= 0) {
-            this._handlePlayerDeath();
-            break;
+            if (p.hp <= 0) {
+              this._handlePlayerDeath();
+              break;
+            }
           }
         }
       }
