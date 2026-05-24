@@ -13,9 +13,10 @@ export const START_BTN = { x: W / 2 - 90, y: 300, w: 180, h: 48 };
 const DIFF_BTN_Y = 242;
 const DIFF_BTN_H = 24;
 const DIFF_BTNS = [
-  { key: 'facil',   label: 'FÁCIL',   x: 219, w: 82 },
-  { key: 'normal',  label: 'NORMAL',  x: 309, w: 82 },
-  { key: 'dificil', label: 'DIFÍCIL', x: 399, w: 82 },
+  { key: 'facil',   label: 'FÁCIL',   x: 197, w: 72 },
+  { key: 'normal',  label: 'NORMAL',  x: 275, w: 72 },
+  { key: 'dificil', label: 'DIFÍCIL', x: 353, w: 72 },
+  { key: 'god',     label: '★ GOD',   x: 431, w: 72 },
 ];
 
 // Estado persistente da animação e seleção
@@ -235,6 +236,7 @@ function drawDifficultyButtons(ctx) {
     if (sel) {
       bg = btn.key === 'facil' ? '#2a7a2a'
          : btn.key === 'dificil' ? '#7a2020'
+         : btn.key === 'god' ? '#5a3a8a'
          : '#5a5200';
     } else {
       bg = hov ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.45)';

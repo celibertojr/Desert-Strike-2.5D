@@ -51,17 +51,5 @@ export function drawHealthPack(ctx, x, y, damageRatio = 0) {
   ctx.arc(0, -18, 6, Math.PI, 0);
   ctx.stroke();
 
-  if (damageRatio > 0) {
-    ctx.strokeStyle = `rgba(90,40,20,${0.35 + damageRatio * 0.4})`;
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-10, -6);
-    ctx.lineTo(-2, 1);
-    ctx.lineTo(5, -5);
-    ctx.moveTo(2, 6);
-    ctx.lineTo(8, 11);
-    ctx.stroke();
-  }
-
   ctx.restore();
 }

@@ -14,7 +14,7 @@ import {
   W, H, IS_TOUCH,
   PLAYER_MAX_HP, PLAYER_LIVES, RESPAWN_INVINCIBILITY,
   HSPD, ACC_RATE, DEC_RATE, MIN_SPEED, CRUISE_SPEED,
-  SCROLL_MIN, SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
+  SCROLL_MAX, PLAYER_SCREEN_TOP, PLAYER_SCREEN_BOTTOM,
   HP_PACK_SPAWN_MIN, HP_PACK_SPAWN_MAX, HP_PACK_HP,
   ARMAMENT_PACK_SPAWN_MIN, ARMAMENT_PACK_SPAWN_MAX, MAX_WEAPON_LEVEL,
   SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, SCORE_BOSS_TANK, WAVE_KILLS,
@@ -90,6 +90,11 @@ const ENTITY_SPRITE_CONFIG = {
     url: new URL('../entities/pixel-art/armament-pack.png', import.meta.url).href,
     width: 44,
     height: 44
+  },
+  hostage: {
+    url: `${new URL('../entities/pixel-art/hostage.png', import.meta.url).href}?v=20260524`,
+    width: 42,
+    height: 42
   }
 };
 
@@ -125,6 +130,7 @@ export class Game {
     this.phaseKey = phaseKey;
     this.difficultyKey = getSelectedDifficulty();
     const diff = DIFFICULTY_PRESETS[this.difficultyKey];
+    const now = performance.now();
 
     resetBulletPool();
     stopIntroMusic();
@@ -157,11 +163,11 @@ export class Game {
       armamentPacks: [],
       hostages: [],
       exps: [],
-      lastSpawn: 0,
+      lastSpawn: now,
       spawnInterval: 1000,
-      lastHpPackSpawn: 0,
+      lastHpPackSpawn: now,
       hpPackSpawnInterval: this._nextHpPackInterval(),
-      lastArmamentPackSpawn: 0,
+      lastArmamentPackSpawn: now,
       armamentPackSpawnInterval: this._nextArmamentPackInterval(),
       phase: {
         key: phaseKey,
@@ -443,12 +449,17 @@ export class Game {
 
   _updatePlayerPosition(p, s, dt) {
     // Scroll proporcional à velocidade, com inércia
-    const targetScroll = SCROLL_MIN + p.speed * (SCROLL_MAX - SCROLL_MIN);
+    const targetScroll = p.speed * SCROLL_MAX;
     s.scrollSpeed += (targetScroll - s.scrollSpeed) * 0.05 * dt;
 
     const scrollStep = s.scrollSpeed * dt;
     s.camY -= scrollStep;
     p.wy -= scrollStep;
+
+    // Inimigos acoplados 50% à câmera: freiam e revertem com o jogador
+    for (const e of s.enemies) {
+      e.wy -= scrollStep * 0.5;
+    }
 
     // O piso de velocidade ainda leva o aviao ate o fundo util da tela.
     const targetScreenY = this._getPlayerScreenYForSpeed(p.speed);
@@ -845,8 +856,7 @@ export class Game {
         if (b.missile) {
           s.exps.push(createExplosion(b.wx, b.wy, false));
         }
-        releaseBullet(b);
-        s.bullets.splice(i, 1);
+        this._removeBulletAt(s, i, b);
         continue;
       }
 
@@ -855,8 +865,7 @@ export class Game {
         const pack = s.hpPacks[j];
         if (Math.hypot(b.wx - pack.wx, b.wy - pack.wy) < 20) {
           pack.hp--;
-          releaseBullet(b);
-          s.bullets.splice(i, 1);
+          this._removeBulletAt(s, i, b);
           if (pack.hp <= 0) {
             s.exps.push(createExplosion(pack.wx, pack.wy, false));
             s.hpPacks.splice(j, 1);
@@ -864,7 +873,7 @@ export class Game {
           break;
         }
       }
-      if (!s.bullets[i]) continue;
+      if (s.bullets[i] !== b) continue;
 
       if (b.own === 'p') {
         // Colisão bala-do-jogador × inimigo
@@ -874,14 +883,12 @@ export class Game {
           if (Math.hypot(b.wx - e.wx, b.wy - e.wy) < r) {
             if (b.heavyPlayerMissile) {
               this._detonateHeavyMissile(b, s);
-              releaseBullet(b);
-              s.bullets.splice(i, 1);
+              this._removeBulletAt(s, i, b);
               break;
             }
             e.hp--;
             e.blinkT = 10;
-            releaseBullet(b);
-            s.bullets.splice(i, 1);
+            this._removeBulletAt(s, i, b);
             if (e.hp <= 0) {
               s.exps.push(createExplosion(e.wx, e.wy, e.type !== 'soldier'));
               s.score += this._getEnemyScore(e);
@@ -901,18 +908,19 @@ export class Game {
       } else {
         // Colisão bala-inimiga × jogador
         const hitRadius = b.missile ? 28 : 24;
-        if (p.blinkT <= 0 && Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius) {
+        if (p.blinkT <= 0 && Math.hypot(b.wx - p.wx, b.wy - p.wy) < hitRadius
+            && this.difficultyKey !== 'god') {
           const dmgScale = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'].damageScale;
           const rawDmg = b.missile ? DAMAGE_MISSILE : (b.big ? DAMAGE_TANK_BULLET : DAMAGE_SOLDIER_BULLET);
           p.hp -= rawDmg * dmgScale;
           p.weaponLevel = Math.max(0, p.weaponLevel - 1);
           p.blinkT = 30;
-          releaseBullet(b);
-          s.bullets.splice(i, 1);
+          this._removeBulletAt(s, i, b);
           s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
 
           if (p.hp <= 0) {
             this._handlePlayerDeath();
+            break;
           }
         }
       }
@@ -987,6 +995,13 @@ export class Game {
       wy: s.camY + 150,
       wave: 0
     }];
+  }
+
+  _removeBulletAt(state, index, bullet) {
+    if (state.bullets[index] !== bullet) return false;
+    releaseBullet(bullet);
+    state.bullets.splice(index, 1);
+    return true;
   }
 
   _handlePlayerDeath() {
@@ -1183,7 +1198,7 @@ export class Game {
     for (const hostage of s.hostages) {
       const sy = hostage.wy - camY;
       if (sy < -80 || sy > H + 80) continue;
-      drawHostage(ctx, hostage.wx, sy, hostage.wave || 0);
+      drawHostage(ctx, hostage.wx, sy, hostage.wave || 0, this._getEntitySprite('hostage')?.img);
     }
 
     // Explosões
