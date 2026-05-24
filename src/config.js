@@ -32,7 +32,7 @@ export const HSPD = 3.5;                  // Velocidade horizontal máxima
 // Física de voo
 export const ACC_RATE = 0.022;            // Aceleração por frame
 export const DEC_RATE = 0.026;            // Desaceleração por frame
-export const MIN_SPEED = -0.35;           // Velocidade mínima — negativo permite marcha ré
+export const MIN_SPEED = 0.18;            // Velocidade mínima ao frear
 export const CRUISE_SPEED = 0.45;         // Velocidade cruzeiro (quando sem input)
 export const SCROLL_MIN = 0.5;            // Scroll mínimo (speed=0)
 export const SCROLL_MAX = 5.0;            // Scroll máximo (speed=1)

@@ -449,31 +449,30 @@ export class Game {
 
   _updatePlayerPosition(p, s, dt) {
     // Scroll proporcional à velocidade, com inércia
-    let targetScroll = p.speed * SCROLL_MAX;
-
-    // Boss vivo: impede avanço — jogador pode frear/reverter mas não passa
-    if (s.phase.bossSpawned && !s.phase.bossDefeated) {
-      targetScroll = Math.min(0, targetScroll);
-    }
-
+    const targetScroll = p.speed * SCROLL_MAX;
     s.scrollSpeed += (targetScroll - s.scrollSpeed) * 0.05 * dt;
 
     const scrollStep = s.scrollSpeed * dt;
     s.camY -= scrollStep;
     p.wy -= scrollStep;
 
-    // Inimigos e pickups acoplados 50% à câmera: freiam e revertem com o jogador
-    // Boss excluído: tem lockScreenY próprio que já o ancora à câmera
-    for (const e of s.enemies) {
-      if (e.type !== 'bossTank') e.wy -= scrollStep * 0.5;
-    }
-    for (const pk of s.hpPacks)        pk.wy -= scrollStep * 0.5;
-    for (const pk of s.armamentPacks)  pk.wy -= scrollStep * 0.5;
-
     // O piso de velocidade ainda leva o aviao ate o fundo util da tela.
     const targetScreenY = this._getPlayerScreenYForSpeed(p.speed);
     p.screenY += (targetScreenY - p.screenY) * 0.025 * dt;
     p.wy = s.camY + p.screenY;
+
+    // Boss vivo: jogador não consegue ultrapassar o boss na tela
+    if (s.phase.bossSpawned && !s.phase.bossDefeated) {
+      const boss = s.enemies.find(e => e.type === 'bossTank');
+      if (boss) {
+        const bossScreenY = boss.wy - s.camY;
+        const minPlayerScreenY = bossScreenY + 55;
+        if (p.screenY < minPlayerScreenY) {
+          p.screenY = minPlayerScreenY;
+          p.wy = s.camY + p.screenY;
+        }
+      }
+    }
 
     // Movimento horizontal
     let dx = 0;
@@ -1190,8 +1189,8 @@ export class Game {
       if (fadeAlpha <= 0) continue;
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
-      if (pack.hp < HP_PACK_HP || !this._drawEntitySprite('healthPack', pack.wx, sy)) {
-        drawHealthPack(ctx, pack.wx, sy, 1 - pack.hp / HP_PACK_HP);
+      if (!this._drawEntitySprite('healthPack', pack.wx, sy)) {
+        drawHealthPack(ctx, pack.wx, sy);
       }
       ctx.restore();
     }
