@@ -59,7 +59,7 @@ export const SCORE_BOSS_TANK = 1500;
 export const TANK_HP = 3;
 export const TWIN_TANK_HP = 5;
 export const SOLDIER_HP = 1;
-export const BOSS_TANK_HP = TANK_HP * 5;
+export const BOSS_TANK_HP = 50;
 
 // Dano nas balas
 export const DAMAGE_SOLDIER_BULLET = 9;

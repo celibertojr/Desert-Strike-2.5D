@@ -449,7 +449,13 @@ export class Game {
 
   _updatePlayerPosition(p, s, dt) {
     // Scroll proporcional à velocidade, com inércia
-    const targetScroll = p.speed * SCROLL_MAX;
+    let targetScroll = p.speed * SCROLL_MAX;
+
+    // Boss vivo: impede avanço — jogador pode frear/reverter mas não passa
+    if (s.phase.bossSpawned && !s.phase.bossDefeated) {
+      targetScroll = Math.min(0, targetScroll);
+    }
+
     s.scrollSpeed += (targetScroll - s.scrollSpeed) * 0.05 * dt;
 
     const scrollStep = s.scrollSpeed * dt;
