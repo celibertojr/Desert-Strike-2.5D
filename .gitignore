@@ -26,4 +26,19 @@ build/
 
 # Arquivos locais de desenvolvimento
 status.md
-server.py
+# (server.py é versionado: iniciar.bat e `npm start` dependem dele)
+
+# Python
+__pycache__/
+*.pyc
+
+# Backups e temporários
+*.bak
+*.tgz
+hostage_preview.png
+
+# Saídas do Claude (arquivos entregues no chat)
+Claude outputs/
+
+# Script local de publicacao
+publicar.bat

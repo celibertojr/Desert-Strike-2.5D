@@ -6,7 +6,10 @@ rapida, progressao de fase e migracao gradual de assets desenhados por codigo pa
 
 ## Estado atual
 
-- Fase 1 (`Saara`) jogavel do inicio ao fim
+- **Versao 1.0 em preparacao para distribuicao: campanha com a fase `Saara` completa.**
+  As fases Atacama, Patagonia e Mojave aparecem no mapa como "EM BREVE".
+- Fase 1 (`Saara`) jogavel do inicio ao fim (rejogavel apos concluida)
+- Progresso de fases salvo no navegador (`localStorage`)
 - Aviao do jogador com controle de velocidade e posicao vertical acoplada a velocidade
 - Terreno procedural com scroll continuo e objetos estaticos por chunk
 - Inimigos: `soldier`, `tank`, `twinTank` e `bossTank` provisiorio
@@ -112,17 +115,38 @@ Cada tiro recebido pelo aviao reduz `1` nivel de arma, ate o minimo `0`.
 
 ## Como rodar
 
-Na raiz do projeto:
+O jogo usa modulos ES nativos, entao precisa ser servido por HTTP (nao abre via `file://`).
+
+**Windows:** duplo clique em `iniciar.bat` (sobe `server.py` na porta 8001 sem cache e abre o navegador).
+
+**Qualquer sistema**, na raiz do projeto:
 
 ```bash
+python server.py            # porta 8001, sem cache (recomendado para desenvolvimento)
+# ou
 python -m http.server 8001 --bind 127.0.0.1
 ```
 
-Depois abra no navegador:
+Depois abra `http://127.0.0.1:8001`.
 
-```text
-http://127.0.0.1:8001
-```
+### Modo de testes (GOD)
+
+O botao `★ GOD` na tela inicial da invencibilidade para testes. Sua visibilidade e controlada
+por `SHOW_GOD_MODE` em `src/config.js`:
+
+- `true` (atual): botao sempre visivel.
+- `false` (release): botao oculto; ainda pode ser liberado abrindo o jogo com `?debug=1` na URL.
+
+Para zerar o progresso salvo, no console do navegador:
+`(await import('./src/ui/MapScreen.js')).resetProgress()`.
+
+## Distribuicao
+
+- **Web (GitHub Pages):** o workflow `.github/workflows/pages.yml` publica `index.html`, `src/` e
+  `public/` a cada push na `main`. Ative uma vez em *Settings → Pages → Source: GitHub Actions*.
+- **Desktop (Windows):** planejado — empacotar a mesma pasta web com Electron ou Tauri.
+
+Antes de distribuir: `SHOW_GOD_MODE = false` e resolver a licenca da arte do refem (ver `status.md`).
 
 ## Controles
 
@@ -232,6 +256,7 @@ status.md
 
 ## Proximos passos sugeridos
 
+- Fechar a versao 1.0 (Saara): balancear, feedback visual, licenca do refem, `SHOW_GOD_MODE = false`
 - Balancear a fase `Saara` (meta de destruicao, chefe, pickups e ritmo)
 - Refinar o chefe provisiorio ou substitui-lo por um chefe dedicado
 - Migrar os assets restantes (pickups, plane, prisioneiro) para pixel art

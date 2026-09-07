@@ -3,21 +3,33 @@
  * círculos, título em dourado e botão "Começar".
  */
 
-import { W, H, IS_TOUCH } from '../config.js';
+import { W, H, IS_TOUCH, SHOW_GOD_MODE } from '../config.js';
 import { drawPlane } from '../entities/Plane.js';
 
 // Posição do botão "Começar" (coordenadas internas do canvas)
 export const START_BTN = { x: W / 2 - 90, y: 300, w: 180, h: 48 };
 
+// Botão GOD (invencibilidade para testes) aparece se SHOW_GOD_MODE (config.js)
+// estiver ligado OU se o jogo for aberto com `?debug=1` na URL.
+export const DEBUG = SHOW_GOD_MODE || new URLSearchParams(location.search).has('debug');
+
 // Botões de seleção de dificuldade
 const DIFF_BTN_Y = 242;
 const DIFF_BTN_H = 24;
+const DIFF_BTN_W = 72;
+const DIFF_BTN_GAP = 6;
 const DIFF_BTNS = [
-  { key: 'facil',   label: 'FÁCIL',   x: 197, w: 72 },
-  { key: 'normal',  label: 'NORMAL',  x: 275, w: 72 },
-  { key: 'dificil', label: 'DIFÍCIL', x: 353, w: 72 },
-  { key: 'god',     label: '★ GOD',   x: 431, w: 72 },
+  { key: 'facil',   label: 'FÁCIL'   },
+  { key: 'normal',  label: 'NORMAL'  },
+  { key: 'dificil', label: 'DIFÍCIL' },
+  ...(DEBUG ? [{ key: 'god', label: '★ GOD' }] : []),
 ];
+// Distribui os botões centralizados horizontalmente
+{
+  const total = DIFF_BTNS.length * DIFF_BTN_W + (DIFF_BTNS.length - 1) * DIFF_BTN_GAP;
+  let x = Math.round(W / 2 - total / 2);
+  for (const b of DIFF_BTNS) { b.x = x; b.w = DIFF_BTN_W; x += DIFF_BTN_W + DIFF_BTN_GAP; }
+}
 
 // Estado persistente da animação e seleção
 const state = {

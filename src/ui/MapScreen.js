@@ -28,18 +28,49 @@ const SPECIAL_LATS = [
 ];
 
 // ── Fases ─────────────────────────────────────────────────
+// `available: false` marca fases planejadas mas ainda não implementadas.
+// Elas aparecem no mapa como "EM BREVE" e não podem ser selecionadas.
 export const PHASES = [
-  { key:'saara',     name:'SAARA',     full:'Deserto do Saara',     region:'Norte da África', lon:15,   lat:23   },
-  { key:'atacama',   name:'ATACAMA',   full:'Deserto do Atacama',   region:'Chile',            lon:-69,  lat:-24  },
-  { key:'patagonia', name:'PATAGÔNIA', full:'Deserto da Patagônia', region:'Argentina',        lon:-63,  lat:-44  },
-  { key:'mojave',    name:'MOJAVE',    full:'Deserto de Mojave',    region:'EUA',              lon:-116, lat:35   },
+  { key:'saara',     name:'SAARA',     full:'Deserto do Saara',     region:'Norte da África', lon:15,   lat:23,  available: true  },
+  { key:'atacama',   name:'ATACAMA',   full:'Deserto do Atacama',   region:'Chile',            lon:-69,  lat:-24, available: false },
+  { key:'patagonia', name:'PATAGÔNIA', full:'Deserto da Patagônia', region:'Argentina',        lon:-63,  lat:-44, available: false },
+  { key:'mojave',    name:'MOJAVE',    full:'Deserto de Mojave',    region:'EUA',              lon:-116, lat:35,  available: false },
 ];
 for (const p of PHASES) {
   p.sx = Math.round(toX(p.lon));
   p.sy = Math.round(toY(p.lat));
 }
 
-export const progress = { completed: [] };
+// ── Progresso (persistido em localStorage) ────────────────
+const PROGRESS_KEY = 'desertStrike.progress.v1';
+
+/** Lê o progresso salvo; devolve lista vazia se não houver ou se o storage falhar. */
+function _loadProgress() {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return [];
+    const data = JSON.parse(raw);
+    const valid = new Set(PHASES.map(p => p.key));
+    return Array.isArray(data.completed) ? data.completed.filter(k => valid.has(k)) : [];
+  } catch {
+    return []; // storage indisponível (modo privado, file://, etc.)
+  }
+}
+
+export const progress = { completed: _loadProgress() };
+
+/** Grava o progresso atual. Silencioso se o storage não estiver disponível. */
+export function saveProgress() {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ completed: progress.completed }));
+  } catch { /* sem persistência — segue em memória */ }
+}
+
+/** Apaga o progresso salvo (útil para testes: `resetProgress()` no console). */
+export function resetProgress() {
+  progress.completed.length = 0;
+  try { localStorage.removeItem(PROGRESS_KEY); } catch { /* ignora */ }
+}
 
 const _ui = { hovered: null };
 const STAR_R = 13;
@@ -49,15 +80,18 @@ function _unlocked(p)  {
   const i = PHASES.indexOf(p);
   return i === 0 || progress.completed.includes(PHASES[i-1].key);
 }
-function _active(p) { return _unlocked(p) && !_completed(p); }
+/** Fase que pode ser jogada: desbloqueada, implementada (concluída ou não — permite rejogar). */
+function _playable(p) { return _unlocked(p) && p.available !== false; }
+/** Fase "ativa" = próxima a ser jogada (destaque pulsante). */
+function _active(p) { return _playable(p) && !_completed(p); }
 function _near(x,y,p) { return Math.hypot(x-p.sx, y-p.sy) < STAR_R+10; }
 
 export function updateMapHover(x, y) {
-  _ui.hovered = PHASES.find(p => _active(p) && _near(x,y,p)) ?? null;
-  return _ui.hovered !== null;
+  _ui.hovered = PHASES.find(p => _near(x,y,p)) ?? null;
+  return _ui.hovered !== null && _playable(_ui.hovered);
 }
 export function handleMapClick(x, y) {
-  for (const p of PHASES) if (_active(p) && _near(x,y,p)) return p.key;
+  for (const p of PHASES) if (_playable(p) && _near(x,y,p)) return p.key;
   return null;
 }
 
@@ -144,8 +178,9 @@ function _drawStars(ctx, ts) {
     const idx    = PHASES.indexOf(p);
 
     if (done) {
-      _glow(ctx, p.sx, p.sy, STAR_R*2.5, 'rgba(255,248,150,0.22)');
-      _star(ctx, p.sx, p.sy, STAR_R, '#fff8a0', 'rgba(255,240,100,0.8)', 1.0);
+      const r = hov ? STAR_R*1.25 : STAR_R;
+      _glow(ctx, p.sx, p.sy, r*2.5, 'rgba(255,248,150,0.22)');
+      _star(ctx, p.sx, p.sy, r, '#fff8a0', 'rgba(255,240,100,0.8)', 1.0);
     } else if (active) {
       const pulse = 0.55 + 0.45 * Math.sin(ts * 0.0038);
       const r     = hov ? STAR_R*1.35 : STAR_R;
@@ -159,10 +194,16 @@ function _drawStars(ctx, ts) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.font = 'bold 8px monospace';
-    ctx.fillStyle = done ? '#fff8a0' : (active ? '#ffd700' : '#2a2a2a');
+    ctx.fillStyle = done ? '#fff8a0' : (active ? '#ffd700' : 'rgba(150,150,150,0.55)');
     ctx.fillText(`F${idx+1}`, p.sx, p.sy - STAR_R - 4);
     ctx.font = 'bold 9px monospace';
     ctx.fillText(p.name, p.sx, p.sy + STAR_R + 13);
+    if (p.available === false) {
+      // Fase ainda não implementada nesta versão
+      ctx.font = '8px monospace';
+      ctx.fillStyle = 'rgba(160,160,160,0.55)';
+      ctx.fillText('EM BREVE', p.sx, p.sy + STAR_R + 23);
+    }
     ctx.restore();
   }
 }
@@ -209,12 +250,17 @@ function _drawTitle(ctx) {
 }
 
 function _drawPhaseCount(ctx) {
-  const done = progress.completed.length;
+  const avail = PHASES.filter(p => p.available !== false).length;
+  const done  = progress.completed.filter(k => PHASES.some(p => p.key === k && p.available !== false)).length;
   ctx.save();
   ctx.textAlign = 'right';
   ctx.font = '10px monospace';
   ctx.fillStyle = 'rgba(140,190,140,0.5)';
-  ctx.fillText(`${done}/${PHASES.length} MISSÕES CONCLUÍDAS`, W-8, H-8);
+  ctx.fillText(`${done}/${avail} MISSÕES CONCLUÍDAS`, W-8, H-8);
+  if (avail < PHASES.length) {
+    ctx.fillStyle = 'rgba(140,190,140,0.35)';
+    ctx.fillText('MAIS MISSÕES EM BREVE', W-8, H-20);
+  }
   ctx.restore();
 }
 
@@ -236,6 +282,9 @@ function _drawTooltip(ctx, p) {
   ctx.font='bold 12px monospace'; ctx.fillStyle='#ffd700';
   ctx.fillText(p.full, tx+tw/2, ty+16);
   ctx.font='9px monospace'; ctx.fillStyle='rgba(170,210,170,0.85)';
-  ctx.fillText(`${p.region}  ·  CLIQUE PARA JOGAR`, tx+tw/2, ty+32);
+  const hint = p.available === false ? 'EM BREVE'
+             : _completed(p)         ? 'CLIQUE PARA REJOGAR'
+             :                         'CLIQUE PARA JOGAR';
+  ctx.fillText(`${p.region}  ·  ${hint}`, tx+tw/2, ty+32);
   ctx.restore();
 }

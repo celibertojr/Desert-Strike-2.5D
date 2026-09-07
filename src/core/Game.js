@@ -57,7 +57,7 @@ import {
   getSelectedDifficulty, checkDifficultyClick, updateDifficultyHover
 } from '../ui/IntroScreen.js';
 import {
-  drawMap, handleMapClick, updateMapHover, progress
+  drawMap, handleMapClick, updateMapHover, progress, saveProgress
 } from '../ui/MapScreen.js';
 
 const ENTITY_SPRITE_CONFIG = {
@@ -92,7 +92,8 @@ const ENTITY_SPRITE_CONFIG = {
     height: 44
   },
   hostage: {
-    url: `${new URL('../entities/pixel-art/hostage.png', import.meta.url).href}?v=20260524`,
+    url: `${new URL('../entities/pixel-art/hostage.png', import.meta.url).href}?v=20260706d`,
+    altUrl: `${new URL('../entities/pixel-art/hostage_wave.png', import.meta.url).href}?v=20260706d`,
     width: 42,
     height: 42
   }
@@ -1059,6 +1060,7 @@ export class Game {
     const s = this.state;
     if (!progress.completed.includes(s.phase.key)) {
       progress.completed.push(s.phase.key);
+      saveProgress(); // persiste em localStorage — sobrevive ao reload
     }
     fillMissionCompleteStats(s);
     hideHUD();
@@ -1233,7 +1235,14 @@ export class Game {
     for (const hostage of s.hostages) {
       const sy = hostage.wy - camY;
       if (sy < -80 || sy > H + 80) continue;
-      drawHostage(ctx, hostage.wx, sy, hostage.wave || 0, this._getEntitySprite('hostage')?.img);
+      drawHostage(
+        ctx,
+        hostage.wx,
+        sy,
+        hostage.wave || 0,
+        this._getEntitySprite('hostage')?.img,
+        this._getEntitySprite('hostage')?.altImg
+      );
     }
 
     // Explosões

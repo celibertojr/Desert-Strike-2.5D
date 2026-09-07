@@ -7,6 +7,12 @@
 export const W = 700;
 export const H = 520;
 
+// ── Chave de release ──────────────────────────────────────
+// true  = botão "★ GOD" (invencibilidade para testes) sempre visível na intro.
+// false = botão oculto; ainda pode ser liberado abrindo o jogo com `?debug=1` na URL.
+// >>> Mude para false antes de distribuir o jogo. <<<
+export const SHOW_GOD_MODE = true;
+
 // Limites de spawn de inimigos
 export const MAX_ENEMIES = 10;
 export const MAX_TANKS = 3;
@@ -102,7 +108,7 @@ export const DIFFICULTY_PRESETS = {
     waveSpeedScale: 1.35,
     pickupScale: 1.55,
   },
-  // TEMPORÁRIO — apenas para testes, remover antes do release
+  // Apenas para testes — visibilidade controlada por SHOW_GOD_MODE (acima) ou `?debug=1`
   god: {
     label: 'GOD',
     damageScale: 0,
