@@ -7,7 +7,15 @@
       "Bash(start \"\" \"http://localhost:8000\")",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8000)",
       "Bash(start msedge *)",
-      "Bash(git restore *)"
+      "Bash(git restore *)",
+      "WebSearch",
+      "WebFetch(domain:www.mapchart.net)",
+      "WebFetch(domain:www.dreamstime.com)",
+      "WebFetch(domain:upload.wikimedia.org)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(python tools/generate_world_data.py)",
+      "Bash(python -c ' *)"
     ]
   }
 }
+
