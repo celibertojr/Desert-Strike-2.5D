@@ -12,6 +12,8 @@ const _free = [];
 function _reset(b) {
   b.wx = 0; b.wy = 0; b.vx = 0; b.vy = 0;
   b.life = 0; b.own = '';
+  b.damage = undefined;
+  b.shotDown = undefined;
   b.big = false;
   b.missile = false;
   b.playerMissile = false;

@@ -187,6 +187,90 @@ export function playShot() {
 }
 
 /**
+ * Perfis dos sons de míssil.
+ *   f0 -> f1 : varredura do filtro passa-banda (agudo -> grave = míssil "se afastando")
+ *   thump    : frequência inicial da ignição (cai para ~40 Hz)
+ *   warn     : dois bipes curtos de alerta (só míssil inimigo: avisa o jogador)
+ */
+const MISSILE_SFX = {
+  wing:   { dur: 0.45, f0: 2200, f1: 700, q: 1.1, gain: 0.45, thump: 150 },
+  guided: { dur: 0.55, f0: 2800, f1: 900, q: 1.4, gain: 0.45, thump: 120 },
+  heavy:  { dur: 0.85, f0: 1100, f1: 180, q: 0.9, gain: 0.70, thump: 80 },
+  enemy:  { dur: 0.70, f0: 1600, f1: 380, q: 1.2, gain: 0.50, thump: 95, warn: true },
+};
+
+/**
+ * Monta um lançamento de míssil no contexto `ac`, ligado a `dest`, começando em `when`.
+ * Exportado para renderização offline (testes). Anatomia:
+ *  1. WHOOSH — ruído passa-banda cuja frequência central varre de f0 até f1 (efeito Doppler
+ *              simplificado), com ataque de 40 ms e decaimento exponencial.
+ *  2. THUMP  — senoide grave (ignição do motor), pitch caindo para ~40 Hz em 120 ms.
+ *  3. WARN   — (míssil inimigo) dois bipes quadrados de 1,3 kHz.
+ */
+export function buildMissile(ac, dest, kind = 'wing', when = ac.currentTime) {
+  const c = MISSILE_SFX[kind] ?? MISSILE_SFX.wing;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  const out = ac.createGain();
+  out.gain.value = c.gain * rnd(0.9, 1.0);
+  out.connect(dest);
+
+  // 1) WHOOSH
+  const src = ac.createBufferSource();
+  src.buffer = getNoiseBuffer(ac);
+  src.playbackRate.value = rnd(0.9, 1.1);
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = c.q;
+  bp.frequency.setValueAtTime(c.f0, when);
+  bp.frequency.exponentialRampToValueAtTime(c.f1, when + c.dur);
+  const env = ac.createGain();
+  env.gain.setValueAtTime(0, when);
+  env.gain.linearRampToValueAtTime(1, when + 0.04);
+  env.gain.exponentialRampToValueAtTime(0.001, when + c.dur);
+  src.connect(bp); bp.connect(env); env.connect(out);
+  src.start(when); src.stop(when + c.dur + 0.05);
+
+  // 2) THUMP de ignição
+  const th = ac.createOscillator();
+  th.type = 'sine';
+  th.frequency.setValueAtTime(c.thump * rnd(0.95, 1.05), when);
+  th.frequency.exponentialRampToValueAtTime(40, when + 0.12);
+  const thEnv = ac.createGain();
+  thEnv.gain.setValueAtTime(0, when);
+  thEnv.gain.linearRampToValueAtTime(0.8, when + 0.003);
+  thEnv.gain.exponentialRampToValueAtTime(0.001, when + 0.16);
+  th.connect(thEnv); thEnv.connect(out);
+  th.start(when); th.stop(when + 0.18);
+
+  // 3) Bipes de alerta (míssil inimigo)
+  if (c.warn) {
+    for (const off of [0, 0.09]) {
+      const b = ac.createOscillator();
+      b.type = 'square';
+      b.frequency.value = 1320;
+      const bEnv = ac.createGain();
+      bEnv.gain.setValueAtTime(0, when + off);
+      bEnv.gain.linearRampToValueAtTime(0.06, when + off + 0.005);
+      bEnv.gain.linearRampToValueAtTime(0, when + off + 0.06);
+      b.connect(bEnv); bEnv.connect(out);
+      b.start(when + off); b.stop(when + off + 0.07);
+    }
+  }
+
+  src.onended = () => { try { out.disconnect(); } catch (e) {} };
+}
+
+/** Som de lançamento de míssil: 'wing' | 'guided' | 'heavy' | 'enemy'. */
+export function playMissile(kind = 'wing') {
+  if (muted) return;
+  try {
+    const ac = getAudio();
+    buildMissile(ac, getSfxBus(ac), kind, ac.currentTime);
+  } catch (e) {}
+}
+
+/**
  * Som de explosão/destruição.
  * Ruído rosa + onda senoidal muito grave, com decaimento longo.
  */

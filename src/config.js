@@ -65,7 +65,14 @@ export const SCORE_BOSS_TANK = 1500;
 export const TANK_HP = 3;
 export const TWIN_TANK_HP = 5;
 export const SOLDIER_HP = 1;
-export const BOSS_TANK_HP = 50;
+// HP do boss: com 50 ele morria em ~1 s com armas nível 2+ (ver análise de DPS).
+// 120 => ~3 s de tiro contínuo no nível 2+, ~12 s no nível 0.
+export const BOSS_TANK_HP = 120;
+
+// Dano por projétil dos mísseis do jogador (balas comuns causam 1).
+// Calibrados para o DPS crescer a cada nível de arma: 10 / 22 / 37 / 40 / 47 / 49.
+export const WING_MISSILE_DAMAGE = 5;     // nível 3 (mísseis de asa)
+export const GUIDED_MISSILE_DAMAGE = 3;   // nível 5 (teleguiado)
 
 // Dano nas balas
 export const DAMAGE_SOLDIER_BULLET = 9;
@@ -128,3 +135,57 @@ export const DIFFICULTY_PRESETS = {
 export function waveScaleFactor(wave) {
   return Math.min(1 + (wave - 1) * 0.05, 2.5);
 }
+
+
+// ── Rampa de dificuldade por kills ───────────────────────────────────
+// A "wave" quase não muda em 22 kills (fator ~1,1), então a dificuldade da fase
+// passou a depender do PROGRESSO = kills / killTarget (0 a 1), que controla:
+//   1) agressividade (velocidade e cadência de tiro dos inimigos)  -> killRampFactor()
+//   2) intervalo entre spawns (dividido pelo mesmo fator)
+//   3) quantos inimigos coexistem (MAX_ENEMIES_START -> MAX_ENEMIES)
+//   4) quais tipos aparecem e com que frequência                    -> SPAWN_TABLE
+export const RAMP_END = 1.7;          // fator ao atingir a meta de kills (dificuldade normal)
+export const MAX_ENEMIES_START = 6;   // inimigos simultâneos no início da fase
+
+// `from` = fração do progresso a partir da qual a linha vale. Pesos relativos.
+export const SPAWN_TABLE = [
+  { from: 0.00, weights: { soldier: 70, tank: 30, twinTank: 0 } },
+  { from: 0.25, weights: { soldier: 55, tank: 30, twinTank: 15 } },
+  { from: 0.50, weights: { soldier: 45, tank: 30, twinTank: 25 } },
+  { from: 0.80, weights: { soldier: 35, tank: 30, twinTank: 35 } },
+];
+
+/** Progresso da fase, de 0 a 1. */
+export function killProgress(kills, target) {
+  return target > 0 ? Math.max(0, Math.min(1, kills / target)) : 0;
+}
+
+/**
+ * Fator de agressividade (1.0 -> RAMP_END). `intensity` vem do preset de dificuldade
+ * (waveSpeedScale: fácil 0.7, normal 1.0, difícil 1.35).
+ */
+export function killRampFactor(kills, target, intensity = 1) {
+  return 1 + (RAMP_END - 1) * killProgress(kills, target) * intensity;
+}
+
+/** Pesos de spawn vigentes para um dado progresso. */
+export function spawnWeights(progress) {
+  let row = SPAWN_TABLE[0];
+  for (const r of SPAWN_TABLE) if (progress >= r.from) row = r;
+  return row.weights;
+}
+
+// ── Fases do boss ────────────────────────────────────────────────────
+// A fase vigente é a última cujo `hpBelow` >= fração de HP restante.
+//   aimedEvery   = frames entre tiros mirados no jogador
+//   fanEvery     = frames entre leques (0 = sem leque); fanShots = tiros por leque
+//   missileEvery = frames entre salvas de míssil teleguiado (0 = sem); missiles = mísseis por salva
+export const BOSS_PHASES = [
+  { hpBelow: 1.00, aimedEvery: 42, fanEvery: 0,   fanShots: 0, missileEvery: 0,   missiles: 0 },
+  { hpBelow: 0.66, aimedEvery: 48, fanEvery: 100, fanShots: 3, missileEvery: 170, missiles: 1 },
+  { hpBelow: 0.33, aimedEvery: 34, fanEvery: 80,  fanShots: 5, missileEvery: 120, missiles: 2 },
+];
+export const BOSS_FAN_SPREAD = 0.15;   // rad entre tiros vizinhos do leque
+
+// Míssil inimigo (mesmos valores do lançador original, removido do roster)
+export const BOSS_MISSILE = { speed: 3.1, turnRate: 0.022, seekerT: 70, wobble: 0.018, life: 220 };

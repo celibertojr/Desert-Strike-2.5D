@@ -20,11 +20,13 @@ import {
   SCORE_TANK, SCORE_TWIN_TANK, SCORE_SOLDIER, SCORE_BOSS_TANK, WAVE_KILLS,
   DAMAGE_SOLDIER_BULLET, DAMAGE_TANK_BULLET, DAMAGE_MISSILE,
   PHASE_1_KILL_TARGET, BOSS_TANK_HP, BOSS_TANK_SIZE_SCALE,
+  WING_MISSILE_DAMAGE, GUIDED_MISSILE_DAMAGE,
+  BOSS_PHASES, BOSS_FAN_SPREAD, BOSS_MISSILE, killRampFactor,
   waveScaleFactor, DIFFICULTY_PRESETS
 } from '../config.js';
 
 import { keys, joyState, btnState, clearInputs } from './Input.js';
-import { playShot, playBoom, playIntroMusic, stopIntroMusic } from './Audio.js';
+import { playShot, playBoom, playMissile, playIntroMusic, stopIntroMusic } from './Audio.js';
 
 import { drawTerrain } from '../systems/Terrain.js';
 
@@ -107,6 +109,9 @@ export class Game {
     this.gameState = 'intro';
     this.lastT = 0;
     this.raf = null;
+    // Respeita a preferência do sistema: sem screen shake para quem pediu menos movimento
+    try { this._reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+    catch { this._reduceMotion = false; }
 
     // Bind para usar como callback
     this.loop = this.loop.bind(this);
@@ -156,7 +161,7 @@ export class Game {
         screenY: this._getPlayerScreenYForSpeed(0.3),
         weaponLevel: 0,
         shootT: 0, auxShootT: 0, heavyShootT: 0,
-        blinkT: 0, flash: 0
+        blinkT: 0, flash: 0, hitFlash: 0
       },
       bullets: [],
       enemies: [],
@@ -179,6 +184,8 @@ export class Game {
         rescueAvailable: false,
         complete: false
       },
+      shake: 0,   // intensidade atual do screen shake (px)
+      ramp: 1,    // fator de agressividade por kills (ver killRampFactor)
       tick: 0,
       over: false
     };
@@ -191,7 +198,6 @@ export class Game {
       this.state.enemies.push(createSoldier(160 + i * 280, this.state.player.wy - 280));
     }
     this.state.enemies.push(createTank(350, this.state.player.wy - 480));
-    this.state.enemies.push(createTwinTank(540, this.state.player.wy - 620));
 
     updateLivesUI(this.state.lives);
     this.canvas.focus();
@@ -200,6 +206,7 @@ export class Game {
   /** Pausa o jogo (chamado via ESC ou botão) */
   pause() {
     if (this.gameState !== 'playing' || this.state.over) return;
+    this._pausedAt = performance.now();
     this.gameState = 'paused';
     clearInputs();
     fillPauseStats(this.state);
@@ -208,6 +215,15 @@ export class Game {
 
   /** Retoma o jogo após pausa */
   resume() {
+    // Os timers de spawn usam performance.now() (relógio real, não pausa).
+    // Desloca-os pelo tempo parado para não nascer inimigo/pickup de uma vez ao retomar.
+    if (this._pausedAt && this.state) {
+      const paused = performance.now() - this._pausedAt;
+      this.state.lastSpawn += paused;
+      this.state.lastHpPackSpawn += paused;
+      this.state.lastArmamentPackSpawn += paused;
+    }
+    this._pausedAt = 0;
     hideAllModals();
     this.gameState = 'playing';
     this.canvas.focus();
@@ -392,6 +408,20 @@ export class Game {
     const p = s.player;
     s.tick++;
 
+    // Rampa de dificuldade por progresso da fase (kills / meta)
+    const diffPreset = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'];
+    s.ramp = killRampFactor(s.kills, s.phase.killTarget, diffPreset.waveSpeedScale);
+
+    // Screen shake decai exponencialmente
+    s.shake *= Math.pow(0.86, dt);
+    if (s.shake < 0.25) s.shake = 0;
+
+    // Limpeza de balas inimigas pedida durante o loop de balas (ex.: boss morreu)
+    if (s.pendingClearEnemyBullets) {
+      this._clearEnemyBullets(s);
+      s.pendingClearEnemyBullets = false;
+    }
+
     this._updatePlayerSpeed(p, dt);
     this._updatePlayerPosition(p, s, dt);
     this._updatePlayerShoot(p, s, dt);
@@ -414,7 +444,6 @@ export class Game {
     this._updateBullets(s, dt);
     this._updateExplosions(s, dt);
 
-    const diffPreset = DIFFICULTY_PRESETS[this.difficultyKey ?? 'normal'];
     s.wave = 1 + Math.floor(s.kills * diffPreset.waveSpeedScale / WAVE_KILLS);
     updateHUD(s);
   }
@@ -501,6 +530,7 @@ export class Game {
     if (p.auxShootT > 0) p.auxShootT -= dt;
     if (p.heavyShootT > 0) p.heavyShootT -= dt;
     if (p.flash > 0) p.flash -= dt;
+    if (p.hitFlash > 0) p.hitFlash -= dt;
 
     const shootHeld = keys[' '] || btnState.shoot;
     if (shootHeld) {
@@ -552,6 +582,7 @@ export class Game {
       p.auxShootT = 32;
       s.bullets.push(this._createPlayerWingMissile(p, -18));
       s.bullets.push(this._createPlayerWingMissile(p, 18));
+      playMissile('wing');
       return;
     }
 
@@ -567,6 +598,7 @@ export class Game {
         heavyPlayerMissile: true,
         blastRadius: 125
       }));
+      playMissile('heavy');
       return;
     }
 
@@ -575,6 +607,7 @@ export class Game {
       if (!target) return;
       p.auxShootT = 42;
       s.bullets.push(this._createPlayerGuidedMissile(p, target));
+      playMissile('guided');
     }
   }
 
@@ -586,7 +619,8 @@ export class Game {
       vy: -7.8,
       life: 48,
       own: 'p',
-      playerMissile: true
+      playerMissile: true,
+      damage: WING_MISSILE_DAMAGE
     });
   }
 
@@ -602,6 +636,7 @@ export class Game {
       life: 85,
       own: 'p',
       playerMissile: true,
+      damage: GUIDED_MISSILE_DAMAGE,
       guidedPlayerMissile: true,
       targetId: target
     });
@@ -681,6 +716,10 @@ export class Game {
     for (let i = s.hostages.length - 1; i >= 0; i--) {
       const hostage = s.hostages[i];
       hostage.wave = (hostage.wave || 0) + 0.08;
+      // O refém é fixo no mundo e a câmera sobe; sem este limite ele podia sair
+      // pela parte de baixo da tela e a fase ficava sem solução. Mantém-no
+      // alcançável (o avião chega no máximo a 0.9*H de screenY).
+      hostage.wy = Math.min(hostage.wy, s.camY + H - 60);
       if (Math.hypot(hostage.wx - p.wx, hostage.wy - p.wy) < 34) {
         s.hostages.splice(i, 1);
         s.phase.complete = true;
@@ -690,7 +729,7 @@ export class Game {
   }
 
   _updateSoldier(e, ex, ey, dist, dt, s) {
-    const wf = waveScaleFactor(s.wave);
+    const wf = s.ramp ?? 1;
     // Velocidade de movimento cresce 50% do fator de wave
     const mv = 1 + (wf - 1) * 0.5;
     if (e.moveT <= 0) {
@@ -727,7 +766,7 @@ export class Game {
 
   _updateTank(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
-    const wf = waveScaleFactor(s.wave);
+    const wf = s.ramp ?? 1;
     const mv = 1 + (wf - 1) * 0.5;
 
     if (e.moveT <= 0) {
@@ -756,7 +795,7 @@ export class Game {
 
   _updateTwinTank(e, ex, ey, dist, dt, s) {
     e.angle = Math.atan2(ex, -ey);
-    const wf = waveScaleFactor(s.wave);
+    const wf = s.ramp ?? 1;
     const mv = 1 + (wf - 1) * 0.5;
 
     if (e.moveT <= 0) {
@@ -825,7 +864,10 @@ export class Game {
       dir: 1,
       legPhase: 0,
       lockScreenY: spawnScreenY,
-      sizeScale: BOSS_TANK_SIZE_SCALE
+      sizeScale: BOSS_TANK_SIZE_SCALE,
+      phaseIdx: 0,
+      fanT: 0,
+      missileT: 0
     });
   }
 
@@ -838,8 +880,16 @@ export class Game {
     const targetWy = s.camY + e.lockScreenY;
     e.wy += (targetWy - e.wy) * 0.14 * dt;
 
+    // Fase atual = última cujo limiar de HP já foi cruzado
+    const frac = e.hp / (e.maxHp ?? BOSS_TANK_HP);
+    let idx = 0;
+    for (let i = 0; i < BOSS_PHASES.length; i++) if (frac <= BOSS_PHASES[i].hpBelow) idx = i;
+    if (idx > e.phaseIdx) this._enterBossPhase(e, idx, s);
+    const ph = BOSS_PHASES[e.phaseIdx];
+
+    // 1) Tiro mirado (todas as fases)
     if (e.shootT <= 0) {
-      e.shootT = 42;
+      e.shootT = ph.aimedEvery;
       const cannonLen = 110;
       s.bullets.push(acquireBullet({
         wx: e.wx + Math.sin(e.angle) * cannonLen,
@@ -851,6 +901,83 @@ export class Game {
         big: true
       }));
     }
+
+    // 2) Leque de tiros (fases 2 e 3)
+    if (ph.fanEvery) {
+      e.fanT -= dt;
+      if (e.fanT <= 0) {
+        e.fanT = ph.fanEvery;
+        this._fireBossFan(e, s, ph.fanShots);
+      }
+    }
+
+    // 3) Salva de mísseis teleguiados (fases 2 e 3) — abatíveis a tiro
+    if (ph.missileEvery) {
+      e.missileT -= dt;
+      if (e.missileT <= 0) {
+        e.missileT = ph.missileEvery;
+        for (let k = 0; k < ph.missiles; k++) {
+          this._fireBossMissile(e, s, (k - (ph.missiles - 1) / 2) * 0.55);
+        }
+        playMissile('enemy');
+      }
+    }
+  }
+
+  /** Transição de fase: respiro de ~1 s, flash, shake e limpeza das balas inimigas. */
+  _enterBossPhase(e, idx, s) {
+    e.phaseIdx = idx;
+    e.blinkT = 30;     // flash prolongado = "power-up" visível
+    e.shootT = 60;     // respiro antes do próximo ataque
+    e.fanT = 70;
+    e.missileT = 100;
+    this._clearEnemyBullets(s);
+    s.exps.push(createExplosion(e.wx, e.wy, true));
+    this._addShake(8);
+    playBoom();
+  }
+
+  /** Leque de `n` tiros grandes centrado na direção do jogador. */
+  _fireBossFan(e, s, n) {
+    const cannonLen = 100;
+    for (let k = 0; k < n; k++) {
+      const a = e.angle + (k - (n - 1) / 2) * BOSS_FAN_SPREAD;
+      s.bullets.push(acquireBullet({
+        wx: e.wx + Math.sin(a) * cannonLen,
+        wy: e.wy - Math.cos(a) * cannonLen,
+        vx: Math.sin(a) * 5.0,
+        vy: -Math.cos(a) * 5.0,
+        life: 80,
+        own: 'e',
+        big: true
+      }));
+    }
+  }
+
+  /** Míssil teleguiado do boss — mesma física do míssil do lançador antigo (_updateMissile). */
+  _fireBossMissile(e, s, angleOffset) {
+    const a = e.angle + angleOffset;
+    const m = BOSS_MISSILE;
+    s.bullets.push(acquireBullet({
+      wx: e.wx + Math.sin(a) * 70,
+      wy: e.wy - Math.cos(a) * 70,
+      vx: Math.sin(a) * m.speed,
+      vy: -Math.cos(a) * m.speed,
+      angle: a,
+      speed: m.speed,
+      turnRate: m.turnRate,
+      seekerT: m.seekerT,
+      wobble: (Math.random() * 2 - 1) * m.wobble,
+      life: m.life,
+      own: 'e',
+      missile: true
+    }));
+  }
+
+  /** Remove todas as balas e mísseis inimigos (não chamar de dentro do loop de balas). */
+  _clearEnemyBullets(s) {
+    for (const b of s.bullets) { if (b.own === 'e') releaseBullet(b); }
+    s.bullets = s.bullets.filter(b => b.own !== 'e');
   }
 
   _updateBullets(s, dt) {
@@ -906,6 +1033,26 @@ export class Game {
       if (s.bullets[i] !== b) continue;
 
       if (b.own === 'p') {
+        // Bala do jogador × míssil inimigo: dá para abater o míssil a tiro (+50 pts).
+        // O míssil só é marcado (life=0) e some na própria iteração, com explosão.
+        let shotDown = false;
+        for (const m of s.bullets) {
+          if (m.own === 'e' && m.missile && !m.shotDown &&
+              Math.hypot(b.wx - m.wx, b.wy - m.wy) < 16) {
+            m.shotDown = true;
+            m.life = 0;
+            s.score += 50;
+            this._addShake(2);
+            shotDown = true;
+            break;
+          }
+        }
+        if (shotDown) {
+          if (b.heavyPlayerMissile) this._detonateHeavyMissile(b, s);
+          this._removeBulletAt(s, i, b);
+          continue;
+        }
+
         // Colisão bala-do-jogador × inimigo
         for (let j = s.enemies.length - 1; j >= 0; j--) {
           const e = s.enemies[j];
@@ -916,11 +1063,12 @@ export class Game {
               this._removeBulletAt(s, i, b);
               break;
             }
-            e.hp--;
+            e.hp -= b.damage ?? 1;
             e.blinkT = 10;
             this._removeBulletAt(s, i, b);
             if (e.hp <= 0) {
               s.exps.push(createExplosion(e.wx, e.wy, e.type !== 'soldier'));
+              if (e.type === 'tank' || e.type === 'twinTank') this._addShake(3);
               s.score += this._getEnemyScore(e);
               if (e.type !== 'bossTank') {
                 s.kills++;
@@ -950,6 +1098,8 @@ export class Game {
             p.hp -= rawDmg * dmgScale;
             p.weaponLevel = Math.max(0, p.weaponLevel - 1);
             p.blinkT = 30;
+            p.hitFlash = 7;
+            this._addShake(b.missile ? 9 : 5);
             this._removeBulletAt(s, i, b);
             s.exps.push(createExplosion(b.wx, b.wy, !!b.missile));
 
@@ -1004,6 +1154,8 @@ export class Game {
 
   _detonateHeavyMissile(b, s) {
     s.exps.push(createExplosion(b.wx, b.wy, true));
+    this._addShake(6);
+    playBoom();
     for (let j = s.enemies.length - 1; j >= 0; j--) {
       const enemy = s.enemies[j];
       if (Math.hypot(enemy.wx - b.wx, enemy.wy - b.wy) <= (b.blastRadius || 125)) {
@@ -1026,6 +1178,10 @@ export class Game {
   }
 
   _spawnHostageRescue(s, wx, wy) {
+    // Chamado de dentro do loop de balas: a limpeza fica pendente p/ o próximo update
+    s.pendingClearEnemyBullets = true;
+    this._addShake(14);
+    playBoom();
     s.hostages = [{
       wx,
       wy: s.camY + 150,
@@ -1046,6 +1202,7 @@ export class Game {
 
     s.exps.push(createExplosion(p.wx, p.wy, true));
     playBoom();
+    this._addShake(12);
     s.lives--;
     updateLivesUI(s.lives);
 
@@ -1148,6 +1305,17 @@ export class Game {
     const ctx = this.ctx;
     const camY = s.camY;
 
+    // Screen shake: translada e amplia levemente (zoom ~ shake/H) para as bordas
+    // nunca mostrarem o fundo da página. Só em jogo ativo (não na pausa).
+    const shake = (this.gameState === 'playing' && s.shake > 0) ? s.shake : 0;
+    ctx.save();
+    if (shake) {
+      const k = 1 + (shake * 2) / Math.min(W, H);
+      ctx.translate(W / 2 + (Math.random() * 2 - 1) * shake, H / 2 + (Math.random() * 2 - 1) * shake);
+      ctx.scale(k, k);
+      ctx.translate(-W / 2, -H / 2);
+    }
+
     drawTerrain(ctx, camY);
     drawStaticObjects(ctx, camY);
 
@@ -1159,31 +1327,9 @@ export class Game {
       if (sy < -90 || sy > H + 90) continue;
       const fadeAlpha = this._edgeFadeAlpha(sy, 60, 70);
       if (fadeAlpha <= 0) continue;
-      const blink = e.blinkT > 0 && Math.floor(e.blinkT / 3) % 2 === 0;
       ctx.save();
       ctx.globalAlpha = fadeAlpha;
-      if (blink) {
-        ctx.restore();
-        continue;
-      }
-      if (e.type === 'bossTank') {
-        this._drawTankComposite(sx, sy, e.angle, e.sizeScale ?? BOSS_TANK_SIZE_SCALE);
-      } else if (e.type === 'tank') {
-        this._drawTankComposite(sx, sy, e.angle);
-      } else if (e.type === 'twinTank') {
-        this._drawTwinTankComposite(sx, sy, e.angle);
-      } else if (!drawPixelSoldier(
-        ctx,
-        this._getEntitySprite('soldier')?.img,
-        this._getEntitySprite('soldier')?.altImg,
-        sx,
-        sy,
-        e.dir,
-        e.legPhase,
-        blink
-      )) {
-        drawSoldier(ctx, sx, sy, e.dir, e.legPhase, blink);
-      }
+      this._drawEnemyFlashed(e, sx, sy);
 
       // Barra de HP do tanque
       if (e.type === 'tank' || e.type === 'twinTank' || e.type === 'bossTank') {
@@ -1196,6 +1342,11 @@ export class Game {
           ctx.fillRect(barX, barY, barWidth, 6);
           ctx.fillStyle = e.type === 'bossTank' ? '#f66' : (e.type === 'twinTank' ? '#fd7' : '#4f4');
           ctx.fillRect(barX, barY, barWidth * (e.hp / maxHp), 6);
+          if (e.type === 'bossTank') {
+            // Marcas dos limiares de fase (66% / 33%)
+            ctx.fillStyle = 'rgba(255,255,255,0.8)';
+            for (const ph of BOSS_PHASES.slice(1)) ctx.fillRect(barX + barWidth * ph.hpBelow - 1, barY - 1, 2, 8);
+          }
         }
       }
       ctx.restore();
@@ -1254,9 +1405,80 @@ export class Game {
     // Avião do jogador (pisca quando invencível)
     const p = s.player;
     const pBlink = p.blinkT > 0 && Math.floor(p.blinkT / 4) % 2 === 0;
-    if (!pBlink) {
+    if (p.hitFlash > 0) {
+      // Flash vermelho curto ao levar dano; a invencibilidade seguinte continua piscando
+      this._drawTinted(
+        () => drawPlane(this.ctx, p.wx, p.screenY, p.lean, p.flash > 0, p.thrust),
+        p.wx, p.screenY, 'rgb(255,50,30)', 0.75, 200
+      );
+    } else if (!pBlink) {
       drawPlane(ctx, p.wx, p.screenY, p.lean, p.flash > 0, p.thrust);
     }
+
+    ctx.restore(); // fecha o save() do screen shake
+  }
+
+  // ── Helpers de render: flash e shake ───────────────────────────────
+
+  /** Soma intensidade ao shake (mantém o maior valor em vigor). */
+  _addShake(mag) {
+    if (this._reduceMotion || !this.state) return;
+    this.state.shake = Math.max(this.state.shake || 0, mag);
+  }
+
+  /** Corpo do inimigo sem efeitos (usa this.ctx, que pode estar apontando p/ o buffer de flash). */
+  _drawEnemyBody(e, sx, sy) {
+    const ctx = this.ctx;
+    if (e.type === 'bossTank') {
+      this._drawTankComposite(sx, sy, e.angle, e.sizeScale ?? BOSS_TANK_SIZE_SCALE);
+    } else if (e.type === 'tank') {
+      this._drawTankComposite(sx, sy, e.angle);
+    } else if (e.type === 'twinTank') {
+      this._drawTwinTankComposite(sx, sy, e.angle);
+    } else if (!drawPixelSoldier(
+      ctx,
+      this._getEntitySprite('soldier')?.img,
+      this._getEntitySprite('soldier')?.altImg,
+      sx, sy, e.dir, e.legPhase, false
+    )) {
+      drawSoldier(ctx, sx, sy, e.dir, e.legPhase, false);
+    }
+  }
+
+  /** Desenha o inimigo; ao ser atingido, ele recebe um flash branco que decai (não some mais). */
+  _drawEnemyFlashed(e, sx, sy) {
+    if (!(e.blinkT > 0)) { this._drawEnemyBody(e, sx, sy); return; }
+    const size = e.type === 'bossTank' ? 440 : (e.type === 'soldier' ? 128 : 256);
+    const alpha = 0.55 * Math.min(1, e.blinkT / 10);
+    this._drawTinted(() => this._drawEnemyBody(e, sx, sy), sx, sy, 'rgb(255,255,255)', alpha, size);
+  }
+
+  /**
+   * Executa drawFn num buffer offscreen e pinta de `color` (alpha) apenas os pixels já
+   * desenhados (source-atop) — assim o flash respeita a silhueta do sprite.
+   * drawFn deve desenhar usando this.ctx (que é trocado temporariamente pelo buffer).
+   */
+  _drawTinted(drawFn, x, y, color, alpha, size = 256) {
+    if (!this._tintCanvas) {
+      this._tintCanvas = document.createElement('canvas');
+      this._tintCanvas.width = this._tintCanvas.height = 440;
+      this._tintCtx = this._tintCanvas.getContext('2d');
+    }
+    const main = this.ctx;
+    const t = this._tintCtx;
+    t.clearRect(0, 0, size, size);
+    t.save();
+    t.translate(size / 2 - x, size / 2 - y);   // (x,y) vira o centro do buffer
+    this.ctx = t;
+    try { drawFn(); } finally { this.ctx = main; }
+    t.restore();
+    t.globalCompositeOperation = 'source-atop';
+    t.globalAlpha = alpha;
+    t.fillStyle = color;
+    t.fillRect(0, 0, size, size);
+    t.globalAlpha = 1;
+    t.globalCompositeOperation = 'source-over';
+    main.drawImage(this._tintCanvas, 0, 0, size, size, x - size / 2, y - size / 2, size, size);
   }
 
   _drawSpeedLines(speed) {
@@ -1300,7 +1522,8 @@ export class Game {
     let fill = 'rgba(255, 220, 120, 0.88)';
 
     if (s.phase.bossSpawned && !s.phase.bossDefeated) {
-      text = 'CHEFE: SUPER TANQUE';
+      const boss = s.enemies.find(en => en.type === 'bossTank');
+      text = `SUPER TANQUE · FASE ${(boss?.phaseIdx ?? 0) + 1}/${BOSS_PHASES.length}`;
       fill = 'rgba(255, 120, 120, 0.95)';
     } else if (s.phase.rescueAvailable && !s.phase.complete) {
       text = 'RESGATE O PRISIONEIRO';
@@ -1309,10 +1532,20 @@ export class Game {
 
     ctx.fillStyle = 'rgba(0,0,0,0.46)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 96, 6, 192, 22, 5);
+    const bw = Math.max(192, ctx.measureText(text).width + 24);
+    // Começa à direita dos corações do HUD (DOM): ele cresce com os dígitos da pontuação,
+    // então a borda direita é lida do elemento e convertida para coordenadas do canvas
+    let hudRight = 334;
+    const livesEl = document.getElementById('lives');
+    if (livesEl && livesEl.offsetParent) {
+      const cr = this.canvas.getBoundingClientRect();
+      hudRight = (livesEl.getBoundingClientRect().right - cr.left) * (W / cr.width) + 10;
+    }
+    const bx = Math.max(W / 2 - bw / 2, hudRight);
+    ctx.roundRect(bx, 6, bw, 22, 5);
     ctx.fill();
     ctx.fillStyle = fill;
-    ctx.fillText(text, W / 2, 21);
+    ctx.fillText(text, bx + bw / 2, 21);
     ctx.restore();
   }
 

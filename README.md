@@ -81,7 +81,8 @@ O script salva o resultado como `<nome>_prepped.png` no mesmo diretorio.
   - Chefe provisiorio da fase `Saara`
   - Usa a base visual do tanque atual como placeholder de gameplay
   - Tamanho `2x` o tanque comum
-  - HP `5x` o tanque comum
+  - HP 120 (`BOSS_TANK_HP` em `config.js`)
+  - 3 fases por HP restante (`BOSS_PHASES`): tiro mirado; a 66% adiciona leque e míssil teleguiado; a 33% fica mais rápido, com leque de 5 e 2 mísseis. Mísseis inimigos podem ser abatidos a tiro
   - Fica na frente do aviao, funcionando como bloqueio de progressao
 
 ## Objetivo de resgate

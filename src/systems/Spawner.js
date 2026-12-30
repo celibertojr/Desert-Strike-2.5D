@@ -9,41 +9,43 @@
  */
 
 import {
-  W, MAX_ENEMIES, MAX_TANKS, MAX_TWIN_TANKS, MAX_SOLDIERS,
+  W, MAX_ENEMIES, MAX_ENEMIES_START, MAX_TANKS, MAX_TWIN_TANKS, MAX_SOLDIERS,
   SPAWN_DIST, SPAWN_DIST_VARIANCE, SPAWN_INTERVAL_MIN, SPAWN_INTERVAL_MAX,
-  TANK_HP, TWIN_TANK_HP, SOLDIER_HP, waveScaleFactor
+  TANK_HP, TWIN_TANK_HP, SOLDIER_HP, PHASE_1_KILL_TARGET,
+  killProgress, spawnWeights
 } from '../config.js';
 
 /**
  * Tenta spawnar um inimigo. Não faz nada se os limites foram atingidos.
+ * A rampa de dificuldade (ver config.js) usa o progresso kills/killTarget:
+ *   - teto de inimigos simultâneos sobe de MAX_ENEMIES_START até MAX_ENEMIES
+ *   - tipos e pesos vêm de SPAWN_TABLE (twinTank só aparece depois de ~25% da fase)
+ *   - intervalo entre spawns é dividido por state.ramp (fator de agressividade)
  * @param {object} state - Estado do jogo (game.state)
  */
 export function trySpawn(state) {
   const now = performance.now();
   if (now - state.lastSpawn < state.spawnInterval) return;
 
-  const tanks = state.enemies.filter(e => e.type === 'tank').length;
-  const twinTanks = state.enemies.filter(e => e.type === 'twinTank').length;
-  const soldiers = state.enemies.filter(e => e.type === 'soldier').length;
+  const target = state.phase?.killTarget ?? PHASE_1_KILL_TARGET;
+  const progress = killProgress(state.kills, target);
+  const maxEnemies = Math.round(MAX_ENEMIES_START + (MAX_ENEMIES - MAX_ENEMIES_START) * progress);
+  if (state.enemies.length >= maxEnemies) return;
 
-  if (state.enemies.length >= MAX_ENEMIES) return;
+  const count = t => state.enemies.filter(e => e.type === t).length;
+  const caps = { soldier: MAX_SOLDIERS, tank: MAX_TANKS, twinTank: MAX_TWIN_TANKS };
+  const weights = spawnWeights(progress);
 
-  // Decide o tipo respeitando os caps individuais
-  const candidates = [];
-  if (soldiers < MAX_SOLDIERS) {
-    for (let i = 0; i < 55; i++) candidates.push('soldier');
+  // Sorteio ponderado respeitando o teto de cada tipo
+  let total = 0;
+  const pool = [];
+  for (const [type, w] of Object.entries(weights)) {
+    if (w > 0 && count(type) < caps[type]) { pool.push([type, w]); total += w; }
   }
-  if (tanks < MAX_TANKS) {
-    for (let i = 0; i < 30; i++) candidates.push('tank');
-  }
-  if (twinTanks < MAX_TWIN_TANKS) {
-    for (let i = 0; i < 15; i++) candidates.push('twinTank');
-  }
-
-  if (candidates.length === 0) {
-    return;
-  }
-  const type = candidates[Math.floor(Math.random() * candidates.length)];
+  if (total === 0) return;
+  let r = Math.random() * total;
+  let type = pool[pool.length - 1][0];
+  for (const [t, w] of pool) { if ((r -= w) < 0) { type = t; break; } }
 
   // Posição: nasce bem acima da câmera, para entrar voando pela área do jogo.
   const margin = 55;
@@ -59,8 +61,8 @@ export function trySpawn(state) {
   }
 
   state.lastSpawn = now;
-  // Intervalo reduz com a wave: na wave 10 spawn é ~1.7x mais rápido
-  const factor = waveScaleFactor(state.wave);
+  // Intervalo encurta conforme a fase avança (até 1/RAMP_END do original)
+  const factor = state.ramp ?? 1;
   const iMin = SPAWN_INTERVAL_MIN / factor;
   const iMax = SPAWN_INTERVAL_MAX / factor;
   state.spawnInterval = iMin + Math.random() * (iMax - iMin);
